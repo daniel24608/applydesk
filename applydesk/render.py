@@ -14,6 +14,35 @@ MARGIN_IN = 0.75
 FONT = "Calibri"
 BODY_PT = 10.5
 
+# Layouts the exporter may use. Body text stays at BODY_PT (inside the 10-11pt readability range)
+# and no margin goes below MIN_MARGIN_IN; "compact" only trims margins and vertical spacing.
+MIN_MARGIN_IN = 0.5
+LAYOUTS = {
+    "standard": {"name": "standard", "side_in": MARGIN_IN, "top_in": 0.7, "space": 1.0},
+    "compact": {"name": "compact", "side_in": 0.6, "top_in": 0.55, "space": 0.7},
+}
+
+
+def layout_of(content: dict) -> dict:
+    """The layout stored on a resume version, clamped to the readability bounds."""
+    lay = dict(LAYOUTS["standard"])
+    stored = content.get("layout") or {}
+    if isinstance(stored, dict):
+        lay.update({k: v for k, v in stored.items() if k in lay})
+    lay["side_in"] = max(MIN_MARGIN_IN, float(lay["side_in"]))
+    lay["top_in"] = max(MIN_MARGIN_IN, float(lay["top_in"]))
+    lay["space"] = min(1.0, max(0.5, float(lay["space"])))
+    return lay
+
+
+def entry_on(e: dict) -> bool:
+    return e.get("include", True)
+
+
+def bullet_on(e: dict, b: dict) -> bool:
+    """A bullet is exported only if it and its entry are both included."""
+    return entry_on(e) and b["include"]
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -49,6 +78,8 @@ def resume_lines(content: dict) -> list[str]:
         if s.get("text"):
             body.append(s["text"]["text"])
         for e in s.get("entries", []) or []:
+            if not entry_on(e):
+                continue
             inc = [b for b in e["bullets"] if b["include"]]
             left, dates = entry_header(e)
             body.append(f"{left} | {dates}" if dates else left)
@@ -93,15 +124,16 @@ def _normalize_docx(path: Path) -> None:
     path.write_bytes(buf.getvalue())
 
 
-def _docx_base(title: str):
+def _docx_base(title: str, lay: dict | None = None):
     import docx
     from datetime import datetime
     from docx.shared import Inches, Pt
 
+    lay = lay or LAYOUTS["standard"]
     d = docx.Document()
     for s in d.sections:
-        s.left_margin = s.right_margin = Inches(MARGIN_IN)
-        s.top_margin = s.bottom_margin = Inches(0.7)
+        s.left_margin = s.right_margin = Inches(lay["side_in"])
+        s.top_margin = s.bottom_margin = Inches(lay["top_in"])
     st = d.styles["Normal"]
     st.font.name = FONT
     st.font.size = Pt(BODY_PT)
@@ -124,19 +156,21 @@ def resume_docx(content: dict, path: Path) -> Path:
     from docx.shared import Inches, Pt
 
     c = content.get("contact", {})
-    d = _docx_base(f"Resume — {c.get('name', '')}")
+    lay = layout_of(content)
+    sp = lay["space"]
+    d = _docx_base(f"Resume — {c.get('name', '')}", lay)
     p = d.add_paragraph()
     r = p.add_run(c.get("name", ""))
     r.bold = True
     r.font.size = Pt(16)
     p.paragraph_format.space_after = Pt(0)
-    d.add_paragraph(contact_line(c)).paragraph_format.space_after = Pt(6)
-    text_width = 8.5 - 2 * MARGIN_IN
+    d.add_paragraph(contact_line(c)).paragraph_format.space_after = Pt(6 * sp)
+    text_width = 8.5 - 2 * lay["side_in"]
 
     def heading(text):
         hp = d.add_paragraph()
-        hp.paragraph_format.space_before = Pt(8)
-        hp.paragraph_format.space_after = Pt(2)
+        hp.paragraph_format.space_before = Pt(8 * sp)
+        hp.paragraph_format.space_after = Pt(2 * sp)
         hr = hp.add_run(text.upper())
         hr.bold = True
         hr.font.size = Pt(11)
@@ -154,16 +188,18 @@ def resume_docx(content: dict, path: Path) -> Path:
         bp.paragraph_format.space_after = Pt(1)
 
     for s in content.get("sections", []):
-        has = s.get("text") or any(e for e in s.get("entries", []) or []) or s.get("skills") or any(l.get("include", True) for l in s.get("lines", []) or [])
+        has = s.get("text") or any(entry_on(e) for e in s.get("entries", []) or []) or s.get("skills") or any(l.get("include", True) for l in s.get("lines", []) or [])
         if not has:
             continue
         heading(s["heading"])
         if s.get("text"):
             d.add_paragraph(s["text"]["text"])
         for e in s.get("entries", []) or []:
+            if not entry_on(e):
+                continue
             left, dates = entry_header(e)
             ep = d.add_paragraph()
-            ep.paragraph_format.space_before = Pt(4)
+            ep.paragraph_format.space_before = Pt(4 * sp)
             ep.paragraph_format.tab_stops.add_tab_stop(Inches(text_width), WD_TAB_ALIGNMENT.RIGHT)
             er = ep.add_run(left)
             er.bold = True
@@ -240,20 +276,26 @@ def resume_pdf(content: dict, path: Path) -> Path:
 
     reg, bold = _pdf_fonts()
     c = content.get("contact", {})
-    doc = SimpleDocTemplate(str(path), pagesize=letter, leftMargin=MARGIN_IN * inch, rightMargin=MARGIN_IN * inch,
-                            topMargin=0.7 * inch, bottomMargin=0.7 * inch, invariant=1,
+    lay = layout_of(content)
+    sp = lay["space"]
+    doc = SimpleDocTemplate(str(path), pagesize=letter, leftMargin=lay["side_in"] * inch, rightMargin=lay["side_in"] * inch,
+                            topMargin=lay["top_in"] * inch, bottomMargin=lay["top_in"] * inch, invariant=1,
                             title=f"Resume - {c.get('name', '')}", author=c.get("name", ""), creator="ApplyDesk", producer="ApplyDesk")
-    name = ParagraphStyle("name", fontName=bold, fontSize=16, leading=19, spaceAfter=2)
-    body = ParagraphStyle("body", fontName=reg, fontSize=BODY_PT, leading=BODY_PT * 1.28, spaceAfter=2)
-    head = ParagraphStyle("head", fontName=bold, fontSize=11, leading=13, spaceBefore=8, spaceAfter=1)
-    ent = ParagraphStyle("ent", parent=body, fontName=reg, spaceBefore=4, spaceAfter=1)
-    bul = ParagraphStyle("bul", parent=body, leftIndent=14, bulletIndent=3, spaceAfter=1)
-    flow = [Paragraph(_esc(c.get("name", "")), name), Paragraph(_esc(contact_line(c)), body), Spacer(1, 4)]
+    # Leading never drops below 1.2x the font size, so compact spacing stays readable.
+    lead = BODY_PT * (1.2 + 0.08 * sp)
+    name = ParagraphStyle("name", fontName=bold, fontSize=16, leading=19, spaceAfter=2 * sp)
+    body = ParagraphStyle("body", fontName=reg, fontSize=BODY_PT, leading=lead, spaceAfter=2 * sp)
+    head = ParagraphStyle("head", fontName=bold, fontSize=11, leading=13, spaceBefore=8 * sp, spaceAfter=1)
+    ent = ParagraphStyle("ent", parent=body, fontName=reg, spaceBefore=4 * sp, spaceAfter=1)
+    bul = ParagraphStyle("bul", parent=body, leftIndent=14, bulletIndent=3, spaceAfter=1 * sp)
+    flow = [Paragraph(_esc(c.get("name", "")), name), Paragraph(_esc(contact_line(c)), body), Spacer(1, 4 * sp)]
     for s in content.get("sections", []):
         items = []
         if s.get("text"):
             items.append(Paragraph(_esc(s["text"]["text"]), body))
         for e in s.get("entries", []) or []:
+            if not entry_on(e):
+                continue
             left, dates = entry_header(e)
             items.append(Paragraph(f"<font name='{bold}'>{_esc(left)}</font>" + (f" | {_esc(dates)}" if dates else ""), ent))
             for b in e["bullets"]:
@@ -267,7 +309,7 @@ def resume_pdf(content: dict, path: Path) -> Path:
                 items.append(Paragraph(_esc(ln["text"]), bul, bulletText="•"))
         if items:
             flow.append(Paragraph(_esc(s["heading"].upper()), head))
-            flow.append(HRFlowable(width="100%", thickness=0.5, color="#808080", spaceBefore=0, spaceAfter=3))
+            flow.append(HRFlowable(width="100%", thickness=0.5, color="#808080", spaceBefore=0, spaceAfter=3 * sp))
             flow.extend(items)
     doc.build(flow)
     return path
@@ -343,7 +385,9 @@ def presentation_check(content: dict, pdf_path: Path | None, docx_path: Path | N
     from .resume_parser import ALL_ACCEPTED
     checks = []
     checks.append({"label": "Single-column, text-based layout", "ok": True, "detail": "No tables, text boxes, images or columns."})
-    checks.append({"label": "Margins", "ok": True, "detail": f"{MARGIN_IN} in sides, 0.7 in top/bottom"})
+    lay = layout_of(content)
+    checks.append({"label": "Margins", "ok": lay["side_in"] >= MIN_MARGIN_IN and lay["top_in"] >= MIN_MARGIN_IN,
+                   "detail": f"{lay['side_in']:g} in sides, {lay['top_in']:g} in top/bottom ({lay['name']} layout, body {BODY_PT:g}pt)"})
     checks.append({"label": "Spacing and bullet alignment", "ok": True, "detail": "Uniform styles for every entry and bullet."})
     heads = [s["heading"] for s in content.get("sections", [])]
     nonstd = [h for h in heads if h not in ALL_ACCEPTED]
@@ -372,7 +416,10 @@ def presentation_check(content: dict, pdf_path: Path | None, docx_path: Path | N
                    "detail": "" if contact.get("email") else "Add your email in Profile."})
     if pdf_path and pdf_path.exists():
         pages = pdf_pages(pdf_path)
-        checks.append({"label": "Length", "ok": pages <= 2, "detail": f"{pages} page(s)"})
+        target = (content.get("page_fit") or {}).get("target") or 2
+        checks.append({"label": "Length", "ok": pages <= target,
+                       "detail": f"{pages} page(s); target {target} (your master resume's length)" if content.get("page_fit")
+                       else f"{pages} page(s)"})
     lines = resume_lines(content)
     for p in (pdf_path, docx_path):
         if p and p.exists():

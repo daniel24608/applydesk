@@ -8,7 +8,7 @@ from .drafting import (add_questions, current_cover_letter, default_questions, d
 from .jobs import score_job
 from .packet import invalidate, log_event
 from .profile import add_fact, confirm_fact
-from .tailor import apply_fact_revisions, edit_version, propose_revision, tailor
+from .tailor import apply_fact_revisions, edit_version, propose_revision, refit_version, tailor
 
 APP_STATUSES = ["abandoned", "in_review", "approved", "submitting", "submission_unknown", "submitted", "interviewing", "offer",
                 "rejected", "withdrawn", "closed"]
@@ -39,6 +39,13 @@ def create_application(db: DB, cfg, job_id: int) -> int:
 def retailor(db: DB, cfg, app_id: int) -> int:
     vid = tailor(db, app_id, cfg.max_bullets_per_entry, origin="regenerated")
     invalidate(db, app_id, "Resume regenerated.")
+    return vid
+
+
+def fit_resume(db: DB, app_id: int, target: int | None = None) -> int | None:
+    vid = refit_version(db, app_id, target)
+    if vid:
+        invalidate(db, app_id, "Resume refitted to the page limit.")
     return vid
 
 

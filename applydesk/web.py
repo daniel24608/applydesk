@@ -487,6 +487,14 @@ def app_resume(aid):
     if action == "regenerate":
         W.retailor(d, cfg(), aid)
         flash("Regenerated from your current confirmed facts.", "ok")
+    elif action == "fit":
+        raw = (request.form.get("page_target") or "").strip()
+        target = int(raw) if raw.isdigit() and 1 <= int(raw) <= 5 else None
+        W.edit_resume(d, aid, request.form.to_dict())  # keep unsaved edits, then fit
+        if W.fit_resume(d, aid, target):
+            flash("Refitted to the page limit as a new version. Any prior approval was cleared. See “Changes” for what was left out.", "ok")
+        else:
+            flash("Already fits; nothing changed.", "ok")
     else:
         before = d.val("SELECT MAX(id) FROM resume_versions WHERE application_id = ?", aid)
         vid = W.edit_resume(d, aid, request.form.to_dict())
