@@ -1,0 +1,17 @@
+# Secrets and personal data — never commit
+.env
+.env.*
+!.env.example
+data/
+demo-data/
+*.db
+*.db-wal
+*.db-shm
+.secret_key
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, fit_badge, strength, status_badge %}
+{% block title %}{{ job.title }}{% endblock %}
+{% block content %}
+<div class="row">
+  <h1 style="margin:0">{{ job.title }} <span class="muted">· {{ job.company }}</span></h1><span class="spacer"></span>
+  {% if app %}<a class="btn big" href="{{ url_for('main.application', aid=app.id) }}">Open application ({{ app.status.replace('_',' ') }})</a>
+  {% else %}<form method="post" action="{{ url_for('main.job_action', jid=job.id, action='apply') }}">{{ csrf() }}<button class="big">Start application</button></form>{% endif %}
+</div>
+<p class="muted">{{ job.location or 'Location not stated' }}{% if job.remote_type %} · {{ job.remote_type }}{% endif %}{% if job.salary_text %} · {{ job.salary_text }}{% endif %}
+  · imported {{ job.imported_at|dt }} via {{ job.source }}{% if job.url %} · <a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">original posting ↗</a>{% endif %}</p>
+
+<div class="split">
+  <div class="sticky">
+    <div class="card"><h2>Original posting</h2><div class="posting">{{ job.description }}</div></div>
+    <div class="card">
+      <details><summary>Edit job details</summary>
+        <form method="post" action="{{ url_for('main.job_action', jid=job.id, action='edit') }}">{{ csrf() }}
+          <label>Title</label><input type="text" name="title" value="{{ job.title }}">
+          <label>Company</label><input type="text" name="company" value="{{ job.company }}">
+          <label>Location</label><input type="text" name="location" value="{{ job.location or '' }}">
+          <label>Official application URL</label><input type="url" name="apply_url" value="{{ job.apply_url or '' }}">
+          <div class="row end"><button>Save</button></div>
+        </form></details>
+      <div class="row" style="margin-top:8px">
+        <form method="post" action="{{ url_for('main.job_action', jid=job.id, action='rescore') }}">{{ csrf() }}<button class="secondary">Re-assess fit</button></form>
+        {% if job.status == 'archived' %}<form method="post" action="{{ url_for('main.job_action', jid=job.id, action='unarchive') }}">{{ csrf() }}<button class="secondary">Unarchive</button></form>
+        {% else %}<form method="post" action="{{ url_for('main.job_action', jid=job.id, action='archive') }}">{{ csrf() }}<button class="danger">Archive</button></form>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div>
+    {% include "_fit.html" %}
+  </div>
+</div>
+{% endblock %}

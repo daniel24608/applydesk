@@ -1,0 +1,180 @@
+# ApplyDesk
+
+ApplyDesk is a local-first job application assistant. It automates the slow parts of applying for jobs: parsing your resume into facts, reading job postings, assessing fit, tailoring your resume, drafting answers, building the packet and tracking each application. **You** make every decision that matters. Nothing is submitted, and no email is sent, without your explicit approval of the exact packet. Any later change clears that approval.
+
+It runs on your machine with a web interface at `http://127.0.0.1:5055` and stores everything in a local SQLite database.
+
+---
+
+## Quick start
+
+Requires Python 3.10+.
+
+```bash
+cd applydesk
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python run.py                                           # → http://127.0.0.1:5055
+```
+
+**Try it with fictional data first:**
+
+```bash
+python scripts/seed_demo.py                             # creates ./demo-data with a made-up person and two made-up jobs
+APPLYDESK_DATA_DIR=./demo-data python run.py            # Windows: set APPLYDESK_DATA_DIR=demo-data && python run.py
+```
+
+Then open **Profile** and confirm the parsed facts. Open **Jobs → Senior Data Analyst → Start application** to walk through the review screen.
+
+**Run the verification suite:**
+
+```bash
+python -m pytest -q          # 62 tests, all fictional data, no network
+```
+
+Optional integrations are configured by copying `.env.example` to `.env`, which is git-ignored.
+
+---
+
+## The workflow
+
+### 1. Profile and preferences
+- **Upload your master resume** (DOCX, PDF, TXT or MD). The original file is stored untouched as the source of truth. Tailored versions are saved separately, per application.
+- Every experience entry, bullet, skill and summary parsed from it arrives as **pending**. You review, edit and **confirm** them on the Profile page. Only confirmed facts are ever used.
+- **Uploading a newer resume replaces the previous one** (default):
+  - Entries and facts that aren't in the new file are removed from your profile and no longer count toward fit. One click restores them.
+  - Anything that appears in both versions keeps its confirmed status.
+  - If an entry's dates or location changed, it's updated and goes back to pending.
+  - Facts you added by hand stay if their entry is still there, unless you tick "Also remove facts I added by hand".
+  - Choose **Add** instead to keep everything.
+- **Bulk controls** on the Profile page: tick items, then *Confirm selected* or *Remove selected*. Selecting an entry selects its facts. You can also *Remove all pending* or *Clear entire profile*, which keeps your contact details, preferences and saved answers.
+- Add facts that aren't in your resume: metrics, scope, responsibilities, projects, skills. They also start as pending.
+- **Screening answers:** save reusable answers for work authorization, sponsorship, salary, availability, relocation, voluntary self-identification and similar questions. If you leave one blank, that question stays unresolved in every application.
+- **Preferences:** target titles, seniority, locations, work arrangement, minimum salary, deal-breakers, and words to avoid in your resume.
+
+### 2. Jobs: import, deduplicate, screen, rank
+- **Paste** a description, **fetch a link**, or add **public job-board feeds** (Greenhouse, Lever, Ashby). If a page can't be read, you're asked to paste the text, with the URL kept.
+- The original posting URL is stored. Listings are **deduplicated** by canonical URL (tracking parameters stripped) and by description content. Same-company/title/location near-duplicates are flagged.
+- Each posting is analyzed into **essential** and **preferred** qualifications, **eligibility and location requirements** (work authorization, sponsorship, on-site days, clearance, travel and so on), responsibilities and the employer's terminology.
+- The **job-fit assessment** ranks jobs using your confirmed facts and preferences. It shows the strongest matches with linked evidence, material gaps, and unresolved questions. Deal-breakers rank a job last. This assessment is kept **separate from the ATS check**.
+
+### 3. Tailored resume (rubric applied to every application)
+| Criterion | What ApplyDesk does |
+|---|---|
+| ATS match | Orders evidence for required qualifications first. Uses the employer's word only when it's a true synonym (Postgres → PostgreSQL, or equivalences you confirm). Standard headings, single-column text layout. Runs a benchmark if one is connected and re-tests after accurate revisions. Otherwise shows a manual assessment marked **Unverified**. |
+| Action and impact | Meaning-preserving rewrites only (e.g. "Responsible for managing X" → "Managed X"). Flags weak openers ("Helped…") and bullets with no number or scope, and asks you a **focused question** instead of inventing one. |
+| Concision | Removes filler ("successfully", "in order to", "utilized"). Flags avoid-listed words, clichés, excess length and repeated opening verbs. Keeps technical terms. |
+| Responsibility | Keeps and promotes bullets that show leading, owning, mentoring or coordinating. **Official titles are never changed.** |
+| Competencies | Tags evidence for analytical thinking, communication, leadership, teamwork and initiative, and reports gaps for your review. |
+| Presentation | Keeps your essential sections. Uses consistent margins, spacing, bullets, headings and dates, verifies that exported PDF/DOCX text **extracts in reading order**, and checks length. |
+
+Every bullet, skill and summary **links to the confirmed fact** it came from, and you can hover to see the fact. Facts that aren't confirmed are left out and listed. If you edit a bullet and add a number that isn't in the linked fact, it's flagged, and you can save the edit as a new fact to confirm.
+
+When you answer a focused question, your answer becomes a **pending revised fact**. You edit the wording until it's exactly true and confirm it. Only then is it applied to the resume.
+
+### 4. Review screen and packet
+For each application, one screen shows:
+- the original posting
+- the fit rationale
+- the editable resume with fact links
+- the changes from the master resume
+- questions for you
+- ATS status
+- a rubric summary
+- the cover letter
+- screening answers
+- the destination
+- a checklist of incomplete fields
+- submission and tracking
+
+- **Cover letters** are generated when you ask for one or when the posting requires one. They're drafted only from confirmed facts, with `[[ADD: …]]` placeholders for things only you can say. Approval is blocked until the placeholders are filled.
+- **Screening answers** come from your profile and saved answers. Work authorization, salary, availability and anything not in your profile stay **pending**. **Legal attestations are never pre-filled.**
+- **Export** a copy-ready packet (.zip): the resume and optional cover letter (PDF or DOCX), screening answers, plain-text resume, original posting and a manifest. Before approval, the zip is labeled DRAFT.
+
+### 5. Approval, submission, tracking
+- **Approval** shows the company, role, destination, **exact attachments** (with size and SHA-256) and **every final response**. You tick a confirmation and approve. The approval stores a hash of all of it.
+- **If anything changes, approval is cleared.** That includes a word in a bullet, an answer, the cover letter, the attachment format, the destination, or even a direct database edit, because the hash is re-checked at submit time. Approving from a stale page is refused.
+- **Submitting:**
+  - *Manual (default):* ApplyDesk opens the official application. You complete the employer's normal flow, including logins, verification challenges and attestations, using the copy-ready packet. Then you confirm receipt in ApplyDesk.
+  - *Email (if SMTP is configured):* sends the approved packet. Your mail server accepting the email isn't treated as the employer receiving it, so you still confirm receipt.
+  - *Sandbox (testing only):* a local fake employer that can confirm, time out or reject.
+- An application is marked **submitted only** when an integration confirms receipt or you confirm it manually.
+- **Timeouts and unclear outcomes** become `unknown`. ApplyDesk refuses any retry until you verify the outcome, either with an integration status check or by marking it received or not received. Retries reuse the same idempotency key. Attempts left in flight by a crash become `unknown` automatically.
+- **Duplicates are prevented:** one application per job, no new attempt while one is pending or unclear, and no submission to a posting that's already been submitted under another job record.
+- **Tracking:** after submission, update the status (interviewing, offer, rejected, withdrawn, closed) and add notes, follow-ups with due dates, interviews and decisions. Due follow-ups appear on the dashboard.
+- **Messages to employers** (such as follow-ups) need approval of the exact recipient, subject and body. Edits clear that approval.
+
+---
+
+## What works where
+
+| Step | Status | Notes |
+|---|---|---|
+| Resume import, fact review, preferences, saved answers | **Local** | Offline |
+| Paste a job description, analysis, fit ranking | **Local** | Offline |
+| Tailoring, rubric, focused questions, manual ATS assessment | **Local** | Offline |
+| Cover letter, screening answers, PDF/DOCX/zip export, extraction checks | **Local** | Offline |
+| Approval, submission state machine, tracking | **Local** | Offline |
+| Import from a job link | **Connected** (public web) | Uses schema.org `JobPosting` data or page text. Pages behind a login or built with JavaScript fall back to manual paste. |
+| Greenhouse / Lever / Ashby feeds | **Connected** (public APIs, no credentials) | Add a company's board token. Postings are filtered by your target titles. |
+| ATS benchmark | **Connected when configured** | See the protocol below. Without one, ATS status is **Unverified**. |
+| LLM drafting (Anthropic API) | **Connected when configured** | Optional bullet-wording and cover-letter suggestions. Each one is grounding-checked: if it adds numbers or skills that aren't in your facts, it's discarded. |
+| Email (SMTP) | **Connected when configured** | Sends approved follow-ups and email applications. You confirm receipt. |
+| Employer portals (Workday, Greenhouse apply forms, etc.) | **Manual completion** | ApplyDesk opens the official application, and you complete it there. No form automation, no CAPTCHA handling, no attestations on your behalf. |
+
+> These connected steps were verified with recorded fixtures and stubs, not live sites, because the build environment has no network access. Run a link import and one feed on your machine to confirm they work for the boards you use.
+
+---
+
+## ATS benchmark protocol
+
+Set `APPLYDESK_BENCHMARK_CMD` to any command that:
+- reads JSON from stdin: `{"resume_text", "job_description", "job_title", "company", "resume_file", "sections"}`
+- writes JSON to stdout: `{"score": 82, "threshold": 75, "passed": true, "flags": [{"code": "missing_keyword", "keyword": "dbt", "message": "…"}]}`
+
+ApplyDesk records the actual score, threshold and remaining flags. When the benchmark flags something, ApplyDesk applies only revisions that stay accurate, then re-tests, up to `APPLYDESK_BENCHMARK_MAX_ITER` times. Accurate revisions are:
+- using the employer's word for a synonym you already use
+- adding a skill you've confirmed
+- normalizing headings
+
+A keyword with no confirmed evidence is **never added**. It stays as a remaining flag. If the command is missing, fails or times out, the result falls back to the manual assessment, marked **Unverified**.
+
+`tools/example_benchmark.py` is a **test stub** that speaks the protocol. It is not a real ATS.
+
+---
+
+## Privacy and security
+- Data stays in `./data` (or `APPLYDESK_DATA_DIR`). The server binds to `127.0.0.1` only.
+- Credentials come from environment variables or `.env`. They're never stored in the database. `.env`, `data/` and `demo-data/` are in `.gitignore`.
+- Logs record IDs, event types and error locations only. A test checks that resume text, names and answers never reach the logs, and a logging filter strips query strings and truncates long messages.
+- POST forms are CSRF-protected, and the session cookie is `SameSite=Strict`.
+
+## Limitations
+- Resume and posting parsing is heuristic. That's why every parsed fact needs your confirmation and job details are editable.
+  - PDFs are read by position. Right-aligned dates and locations become their own fields, and wrapped bullet or coursework lines are rejoined. DOCX tab stops and pasted text with wide gaps are handled the same way.
+  - Entries that still look wrong get a **check parsing** badge.
+  - **Merge into entry above** repairs a wrapped line that was split off as its own entry.
+  - Two-column PDFs get a warning. Upload a single-column version if you can.
+  - If a PDF won't import, ApplyDesk says whether the file has no text (scanned) or the PDF libraries failed, and it never changes your profile. Run `python scripts/diagnose_pdf.py your_resume.pdf` to see your Python and library versions and what each PDF reader extracts.
+- Fit scores and the manual ATS estimate are heuristics to help you prioritize. They aren't predictions of hiring outcomes.
+- There's no automated form filling on employer portals. That's deliberate: you stay in the employer's normal flow.
+
+## Project layout
+```
+applydesk/
+  profile.py        master resume import, facts, answers, preferences
+  resume_parser.py  DOCX/PDF/TXT → sections, entries, bullets
+  jd.py, jobs.py    posting analysis, import (paste/URL/feeds), dedupe
+  fit.py            fit assessment (separate from ATS)
+  rubric.py, tailor.py  rubric checks, tailoring, fact links, questions
+  ats.py            manual assessment + benchmark integration
+  drafting.py, llm.py   screening answers, cover letters, optional LLM
+  render.py         PDF/DOCX/TXT export, extraction and presentation checks
+  packet.py         packet manifest, checklist, approvals (hash), export
+  submit.py         submission state machine, adapters, outbound messages
+  workflow.py       operations that invalidate approval on change
+  web.py, templates/, static/   the web interface
+tests/              end-to-end verification with fictional data
+scripts/            sample data and demo seeding
+tools/              example benchmark (test stub)
+```

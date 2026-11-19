@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, status_badge, fit_badge, copy %}
+{% block title %}Review · {{ job.company }}{% endblock %}
+{% block content %}
+{% set blockers = checklist|selectattr('blocking')|rejectattr('ok')|list %}
+<div class="row">
+  <h1 style="margin:0">{{ job.title }} <span class="muted">· {{ job.company }}</span></h1>
+  <span class="spacer"></span>{{ status_badge(app.status) }}
+</div>
+<div class="state-strip">
+  <span class="badge {{ 'ok' if approval.valid else 'warn' }}">{{ 'Approved packet ' ~ approval.approval.packet_hash[:10] if approval.valid else 'Not approved' }}</span>
+  <span class="badge {{ 'ok' if ats and ats.passed == 1 else 'bad' if ats and ats.passed == 0 else 'warn' }}">ATS: {{ ats.status_label if ats else 'not run' }}{% if ats and ats.stale %} (stale){% endif %}</span>
+  <span class="badge {{ 'ok' if not blockers else 'bad' }}">{{ blockers|length }} blocking item(s)</span>
+  <span class="badge">Resume v{{ ver.version if ver else '–' }}</span>
+  {{ fit_badge(fit) }} <span class="badge">Fit {{ fit.score }}</span>
+</div>
+<nav class="subnav">
+  {% for a, l in [('fit','Fit'),('resume','Resume'),('changes','Changes'),('questions','Questions'),('ats','ATS'),('rubric','Rubric'),('cover','Cover letter'),('answers','Screening answers'),('destination','Destination'),('checklist','Checklist & approval'),('submit','Submit'),('tracking','Tracking'),('messages','Messages')] %}
+    <a href="#{{ a }}">{{ l }}</a>{% endfor %}
+</nav>
+
+<div class="split">
+  <div class="sticky">
+    <div class="card"><h2>Original posting</h2>
+      {% if job.url %}<p class="small"><a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">{{ job.url }} ↗</a></p>{% endif %}
+      <div class="posting">{{ job.description }}</div></div>
+  </div>
+  <div>
+    {% include "_fit.html" %}
+
+    <!-- RESUME -->
+    <div class="card" id="resume">
+      <div class="row"><h2 style="margin:0">Tailored resume — v{{ ver.version }}</h2><span class="small muted">({{ ver.origin }}, {{ ver.created_at|dt }})</span><span class="spacer"></span>
+        <a class="btn secondary" href="{{ url_for('main.app_file', aid=app.id, which='resume') }}">Download {{ app.resume_format|upper }}</a></div>
+      <p class="small muted">Every item links to the confirmed fact it came from (hover a fact number to see it). Edit wording freely — numbers that aren't in the linked fact are flagged. Saving creates a new version and clears any approval.</p>
+      {% if claims and claims.issues %}{% for i in claims.issues %}<div class="note {{ 'flag' if i.severity == 'block' else 'warn' }}">⚠ {{ i.where }}: {{ i.message }}</div>{% endfor %}{% endif %}
+      <form method="post" action="{{ url_for('main.app_resume', aid=app.id) }}" class="track-dirty">{{ csrf() }}
+        {% for s in ver.content.sections %}{% set si = loop.index0 %}
+          <h3>{{ s.heading }}{% if s.orig_heading != s.heading %} <span class="small muted">(was “{{ s.orig_heading }}”)</span>{% endif %}</h3>
+          {% if s.text %}
+            <textarea name="summary-{{ si }}">{{ s.text.text }}</textarea>
+            <div class="links">from {% for f in s.text.fact_ids %}<span class="fact-link" title="{{ facts[f].text if f in facts }}">fact #{{ f }} ({{ facts[f].status if f in facts }})</span>{% endfor %}</div>
+          {% endif %}
+          {% for e in s.entries or [] %}{% set ei = loop.index0 %}
+            <div style="margin-top:8px"><strong>{{ e.title }}</strong>{% if e.org %}, {{ e.org }}{% endif %} <span class="muted small">{{ e.location or '' }} · {{ e.start_date }}{% if e.end_date %} – {{ e.end_date }}{% endif %}</span>
+              <span class="small muted">· official title preserved</span></div>
+            {% for n in e.notes or [] %}<div class="note warn">{{ n.message }}</div>{% endfor %}
+            {% for b in e.bullets %}{% set key = 'b-%d-%d-%d'|format(si, ei, loop.index0) %}
+              <div class="bullet-row {{ '' if b.include else 'excluded' }}">
+                <input type="checkbox" name="{{ key }}-inc" {{ 'checked' if b.include }} title="Include this bullet">
+                <div>
+                  <textarea class="bullet" name="{{ key }}-text">{{ b.text }}</textarea>
+                  <div class="links">
+                    {% for f in b.fact_ids %}<span class="fact-link" title="{{ facts[f].text if f in facts }}">fact #{{ f }}</span> <span class="badge {{ 'ok' if f in facts and facts[f].status == 'confirmed' else 'bad' }}">{{ facts[f].status if f in facts else 'missing' }}</span>{% endfor %}
+                    {% if b.added %}<span class="badge info">from profile</span>{% endif %}{% if b.edited %}<span class="badge warn">edited by you</span>{% endif %}
+                    {% if b.responsibility %}<span class="badge">responsibility</span>{% endif %}
+                    {% for c in b.competencies %}<span class="badge">{{ c }}</span>{% endfor %}
+                    <span class="muted">relevance {{ b.relevance }}</span>
+                    {% if llm_on %}<button class="ghost" formaction="{{ url_for('main.app_suggest', aid=app.id) }}" name="key" value="{{ key }}" title="Uses saved text">Suggest wording</button>{% endif %}
+                    {% if b.edited %}<button class="ghost" formaction="{{ url_for('main.app_bullet_to_fact', aid=app.id) }}" name="key" value="{{ key }}">Save as fact…</button>{% endif %}
+                  </div>
+                  {% for n in b.notes %}<div class="note {{ n.severity }}">{{ n.message }}</div>{% endfor %}
+                </div>
+              </div>
+            {% endfor %}
+          {% endfor %}
+          {% for g in s.skills or [] %}
+            <label>{{ g.label or 'Skills' }} <span class="small muted">(comma-separated; items not in your profile are flagged)</span></label>
+            <textarea name="skills-{{ si }}-{{ loop.index0 }}" class="bullet">{{ g['items']|map(attribute='text')|join(', ') }}</textarea>
+          {% endfor %}
+          {% for ln in s.lines or [] %}{% set k = 'line-%d-%d'|format(si, loop.index0) %}
+            <div class="bullet-row"><input type="checkbox" name="{{ k }}-inc" {{ 'checked' if ln.include }}><textarea class="bullet" name="{{ k }}-text">{{ ln.text }}</textarea></div>
+          {% endfor %}
+        {% endfor %}
+        <div class="row end" style="margin-top:10px">
+          <button class="secondary" name="action" value="regenerate" onclick="return confirm('Regenerate from your confirmed facts? Your manual edits in this version will be replaced (older versions are kept).')">Regenerate from profile</button>
+          <button name="action" value="save" class="big">Save edits as new version</button>
+        </div>
+      </form>
+      {% if versions|length > 1 %}<details><summary>Version history ({{ versions|length }})</summary><ul class="clean small">{% for v in versions %}<li>v{{ v.version }} · {{ v.origin }} · {{ v.created_at|dt }}</li>{% endfor %}</ul></details>{% endif %}
+    </div>
+
+    <!-- CHANGES -->
+    <div class="card" id="changes">
+      <h2>Changes from your master resume</h2>
+      {% set ch = ver.changes %}
+      {% if ch %}{% for c in ch %}
+        <div class="change"><span class="badge">{{ c.type.replace('_',' ') }}</span>{% if c.where %} <strong>{{ c.where }}:</strong>{% endif %} {{ c.reason }}
+          {% if c.before or c.after %}<div>{% if c.before %}<del>{{ c.before }}</del>{% endif %}{% if c.after %} → <ins>{{ c.after }}</ins>{% endif %}</div>{% endif %}
+          {% if c.fact_ids %}<span class="small muted">fact {% for f in c.fact_ids %}#{{ f }} {% endfor %}</span>{% endif %}</div>
+      {% endfor %}{% else %}<p class="muted">No changes.</p>{% endif %}
+    </div>
+
+    <!-- QUESTIONS -->
+    <div class="card" id="questions">
+      <h2>Questions to strengthen your resume</h2>
+      <p class="small muted">Answers become <em>pending</em> fact revisions. Nothing is added to your profile or resume until you confirm the exact wording.</p>
+      {% for q in questions %}
+        <div class="req">
+          {{ status_badge(q.status) }} <span class="small muted">{{ q.context }}</span>
+          <div>{{ q.prompt }}</div>
+          {% if q.status == 'open' %}
+            <form method="post" action="{{ url_for('main.app_question', aid=app.id, qid=q.id) }}">{{ csrf() }}
+              <textarea name="answer" class="bullet" placeholder="{{ 'e.g. cutting report prep from 6 hours to 1 hour; used by 4 regional managers' if q.kind == 'metric' else 'Describe exactly what you did' }}"></textarea>
+              <div class="row"><button name="action" value="answer">Draft revision</button><button class="ghost" name="action" value="dismiss">I don't have a verified answer</button></div>
+            </form>
+          {% elif q.status == 'answered' and q.new_status == 'pending' %}
+            <form method="post" action="{{ url_for('main.app_question', aid=app.id, qid=q.id) }}">{{ csrf() }}
+              <div class="small muted">Your answer: {{ q.answer }}</div>
+              <label>Proposed revision — edit until it's exactly true</label>
+              <textarea name="text" class="bullet">{{ q.new_text }}</textarea>
+              <div class="row"><button name="action" value="confirm_revision">Confirm and apply</button><button class="danger" name="action" value="reject_revision">Discard</button></div>
+            </form>
+          {% elif q.status == 'answered' %}
+            <div class="small">Confirmed: {{ q.new_text }}</div>
+          {% endif %}
+        </div>
+      {% else %}<p class="muted">No open questions.</p>{% endfor %}
+    </div>
+
+    <!-- ATS -->
+    <div class="card" id="ats">
+      <div class="row"><h2 style="margin:0">ATS check</h2><span class="spacer"></span>
+        <form method="post" action="{{ url_for('main.app_ats', aid=app.id) }}">{{ csrf() }}<button>{{ 'Re-run' if ats else 'Run' }} ATS check</button></form></div>
+      {% if ats %}
+        <dl class="kv" style="margin-top:10px">
+          <dt>Method</dt><dd>{{ ats.provider }}{% if ats.mode == 'manual' %} <span class="badge warn">no benchmark connected</span>{% endif %}</dd>
+          <dt>Score</dt><dd><strong>{{ '%.0f'|format(ats.score) }}</strong>{% if ats.mode == 'manual' %} <span class="small muted">(estimate)</span>{% endif %}</dd>
+          <dt>Passing threshold</dt><dd>{{ '%.0f'|format(ats.threshold) if ats.threshold is not none else 'Unknown — no benchmark' }}</dd>
+          <dt>Passing status</dt><dd><span class="badge {{ 'ok' if ats.passed == 1 else 'bad' if ats.passed == 0 else 'warn' }}">{{ ats.status_label }}</span>{% if ats.stale %} <span class="badge warn">resume changed since this run</span>{% endif %}</dd>
+          <dt>Run at</dt><dd>{{ ats.created_at|dt }}</dd>
+        </dl>
+        {% if ats.detail.benchmark_error %}<p class="note warn">Benchmark unavailable: {{ ats.detail.benchmark_error }} Showing the manual assessment instead.</p>{% endif %}
+        {% if ats.detail.iterations %}<h3>Revise-and-retest iterations</h3><table><tr><th>Version</th><th>Score</th><th>Threshold</th><th>Passed</th><th>Flags</th></tr>
+          {% for it in ats.detail.iterations %}<tr><td>#{{ it.version_id }}</td><td>{{ '%.0f'|format(it.score) }}</td><td>{{ '%.0f'|format(it.threshold) }}</td><td>{{ it.passed }}</td><td>{{ it.flags }}</td></tr>{% endfor %}</table>{% endif %}
+        <h3>Remaining flags ({{ ats.flags|length }})</h3>
+        {% if ats.flags %}<ul class="clean small">{% for f in ats.flags %}<li>{{ f.message }}{% if f.note %} <span class="muted">— {{ f.note }}</span>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="small muted">None.</p>{% endif %}
+        {% set kws = ats.detail.keywords or (ats.detail.manual.keywords if ats.detail.manual else []) %}
+        {% if kws %}<details><summary>Keyword coverage ({{ kws|length }})</summary><table><tr><th>Employer term</th><th>Level</th><th>In resume</th></tr>
+          {% for k in kws %}<tr><td>{{ k.term }}</td><td>{{ k.level }}</td><td><span class="badge {{ 'ok' if k.status == 'exact' else 'warn' if k.status == 'variant' else 'bad' }}">{{ k.status }}</span> {{ k.found_as }}</td></tr>{% endfor %}</table></details>{% endif %}
+      {% else %}<p class="muted">Not run yet.</p>{% endif %}
+    </div>
+
+    <!-- RUBRIC -->
+    <div class="card" id="rubric">
+      <h2>Revision rubric</h2>
+      <table>{% for r in rubric %}<tr><td style="width:160px"><strong>{{ r.criterion }}</strong></td>
+        <td><span class="badge {{ 'ok' if r.status == 'pass' else 'bad' if r.status == 'flag' else 'warn' }}">{{ r.status }}</span></td><td class="small">{{ r.detail }}</td></tr>{% endfor %}</table>
+      {% if presentation %}<details><summary>Presentation checks</summary>{% for c in presentation.checks %}
+        <div class="check {{ 'ok' if c.ok else 'soft' }}"><span class="icon">{{ '✓' if c.ok else '!' }}</span><span>{{ c.label }}{% if c.detail %} <span class="muted small">— {{ c.detail }}</span>{% endif %}</span></div>{% endfor %}</details>{% endif %}
+    </div>
+
+    <!-- COVER LETTER -->
+    <div class="card" id="cover">
+      <div class="row"><h2 style="margin:0">Cover letter</h2>{% if app.cover_letter_required %}<span class="badge warn">posting asks for one</span>{% endif %}<span class="spacer"></span>
+        <form method="post" action="{{ url_for('main.app_cover', aid=app.id) }}">{{ csrf() }}<input type="hidden" name="action" value="toggle">
+          <label style="margin:0"><input type="checkbox" name="include" value="1" {{ 'checked' if app.include_cover_letter }} onchange="this.form.submit()"> Include a cover letter</label><noscript><button>Apply</button></noscript></form></div>
+      {% if app.include_cover_letter %}
+        <form method="post" action="{{ url_for('main.app_cover', aid=app.id) }}" class="track-dirty">{{ csrf() }}
+          <textarea name="text" class="tall">{{ cover.text if cover else '' }}</textarea>
+          {% for n in cl_numbers %}<div class="note warn">Number “{{ n }}” isn't in any confirmed fact.</div>{% endfor %}
+          <p class="small muted">Drafted only from confirmed facts. Replace every [[ADD: …]] placeholder with your own words.</p>
+          <div class="row end">
+            {% if llm_on %}<button class="secondary" name="action" value="llm">Draft with LLM</button>{% endif %}
+            <button class="secondary" name="action" value="regenerate">Regenerate draft</button>
+            <button name="action" value="save">Save cover letter</button></div>
+        </form>
+      {% endif %}
+    </div>
+
+    <!-- ANSWERS -->
+    <div class="card" id="answers">
+      <h2>Screening answers</h2>
+      <p class="small muted">Answers come only from your confirmed profile and saved screening answers. Work authorization, salary, availability, and legal attestations stay <span class="badge warn">pending</span> until you supply them.</p>
+      {% if answers %}
+      <form method="post" action="{{ url_for('main.app_answers', aid=app.id) }}" class="track-dirty">{{ csrf() }}
+        {% for a in answers %}
+          <div class="req">
+            <div class="row"><strong>{{ a.question }}</strong><span class="spacer"></span>{{ status_badge(a.status) }} <span class="badge">{{ a.category.replace('_',' ') }}</span>
+              <label style="margin:0" class="small"><input type="checkbox" name="inc-{{ a.id }}" {{ 'checked' if a.include }}> include</label>
+              <button class="ghost" name="action" value="remove-{{ a.id }}">Remove</button></div>
+            <textarea name="ans-{{ a.id }}" class="bullet" placeholder="Unresolved — your answer">{{ a.answer or '' }}</textarea>
+            <div class="small muted">{{ a.note }}{% if a.sources %} · sources: {{ a.sources|join(', ') }}{% endif %}</div>
+          </div>
+        {% endfor %}
+        <div class="row end"><button name="action" value="save">Save answers</button></div>
+      </form>
+      {% endif %}
+      <form method="post" action="{{ url_for('main.app_answers', aid=app.id) }}" style="margin-top:10px">{{ csrf() }}
+        <label>Add the application form's questions (one per line)</label><textarea name="questions" placeholder="Paste questions from the employer's form"></textarea>
+        <div class="row end"><button class="secondary" name="action" value="add">Add and draft</button></div>
+      </form>
+    </div>
+
+    <!-- DESTINATION -->
+    <div class="card" id="destination">
+      <h2>Destination and attachments</h2>
+      <form method="post" action="{{ url_for('main.app_destination', aid=app.id) }}">{{ csrf() }}
+        <div class="grid2">
+          <div><label>How to apply</label><select name="kind" id="dest-kind">
+            <option value="url" {{ 'selected' if app.destination_kind == 'url' }}>Employer's application page</option>
+            <option value="email" {{ 'selected' if app.destination_kind == 'email' }}>Email to the employer</option>
+            {% if app_cfg.enable_sandbox %}<option value="sandbox" {{ 'selected' if app.destination_kind == 'sandbox' }}>Local sandbox (testing only)</option>{% endif %}
+          </select></div>
+          <div><label>Attachment format</label><select name="resume_format">
+            <option value="pdf" {{ 'selected' if app.resume_format == 'pdf' }}>PDF</option><option value="docx" {{ 'selected' if app.resume_format == 'docx' }}>DOCX</option></select></div>
+        </div>
+        <label>Official application URL or employer email</label><input type="text" name="destination" value="{{ app.destination or '' }}">
+        <div data-kind="email"><label>Email subject</label><input type="text" name="email_subject" value="{{ app.email_subject or '' }}">
+          <label>Email body</label><textarea name="email_body">{{ app.email_body or '' }}</textarea></div>
+        <div class="row end"><button>Save destination</button></div>
+      </form>
+    </div>
+
+    <!-- CHECKLIST & APPROVAL -->
+    <div class="card {{ 'approval-box' if not blockers }}" id="checklist">
+      <h2>Checklist and approval</h2>
+      {% for i in checklist %}
+        <div class="check {{ 'ok' if i.ok else 'block' if i.blocking else 'soft' }}"><span class="icon">{{ '✓' if i.ok else '✗' if i.blocking else '!' }}</span>
+          <span><a href="#{{ i.anchor }}">{{ i.label }}</a>{% if i.detail %} <span class="small muted">— {{ i.detail }}</span>{% endif %}{% if not i.ok and not i.blocking %} <span class="small muted">(optional)</span>{% endif %}</span></div>
+      {% endfor %}
+      <div class="row end" style="margin-top:10px">
+        <a class="btn secondary" href="{{ url_for('main.app_packet', aid=app.id) }}">Export packet (.zip){{ '' if approval.valid else ' — draft' }}</a>
+        {% if approval.valid %}<span class="badge ok">Approved {{ approval.approval.approved_at|dt }}</span>
+        {% elif blockers %}<button disabled class="big">Review and approve</button>
+        {% else %}<a class="btn big" href="{{ url_for('main.app_approve', aid=app.id) }}">Review and approve →</a>{% endif %}
+      </div>
+    </div>
+
+    <!-- SUBMIT -->
+    <div class="card" id="submit">
+      <h2>Submit</h2>
+      {% set active = submissions|selectattr('status', 'in', ['awaiting_user','in_flight','unknown'])|list %}
+      {% for s in active %}
+        <div class="flash {{ 'error' if s.status == 'unknown' else 'warn' }}">
+          <strong>Attempt #{{ s.id }} — {{ s.status.replace('_',' ') }}</strong> via {{ s.method }} · started {{ s.started_at|dt }}<br>{{ s.detail or '' }}
+          {% if s.status == 'unknown' %}<br>The outcome is unclear. ApplyDesk will not retry until you verify it.{% endif %}
+          <form method="post" action="{{ url_for('main.app_submission', aid=app.id, sid=s.id) }}" class="row" style="margin-top:6px">{{ csrf() }}
+            <input type="text" name="ref" placeholder="Confirmation number or email subject (optional)" style="max-width:320px">
+            <button name="action" value="received">{{ 'I submitted it — receipt confirmed' if s.status == 'awaiting_user' else 'Verified: received' }}</button>
+            <button class="secondary" name="action" value="not_received">{{ "I didn't submit it" if s.status == 'awaiting_user' else 'Verified: not received' }}</button>
+            {% if s.method == 'sandbox' and s.status == 'unknown' %}<button class="secondary" name="action" value="check">Check status with integration</button>{% endif %}
+          </form>
+        </div>
+      {% endfor %}
+      {% if app.status in ['submitted','interviewing','offer','rejected','withdrawn','closed'] %}
+        <p><span class="badge ok">Submitted</span> {{ app.submitted_at|dt }}. Further submissions to this posting are blocked.</p>
+      {% elif not approval.valid %}
+        <p class="muted">Approve the packet first. Submission always requires your explicit approval of the exact company, role, destination, attachments and responses.</p>
+      {% elif not active %}
+        <p class="small muted">Approved packet <span class="mono">{{ approval.approval.packet_hash[:16] }}</span> — {{ approval.approval.snapshot.attachments|length }} attachment(s), {{ approval.approval.snapshot.responses|length }} response(s).</p>
+        {% if app.destination_kind == 'url' %}
+          <p><a class="btn big" href="{{ app.destination }}" target="_blank" rel="noopener noreferrer">Open official application ↗</a></p>
+          <p class="small muted">Use the employer's normal flow. You handle logins, verification challenges and attestations. Upload the files below and paste your answers.</p>
+        {% endif %}
+        <h3>Copy-ready packet</h3>
+        <ul class="clean">{% for a in approval.approval.snapshot.attachments %}
+          <li><a href="{{ url_for('main.app_file', aid=app.id, which=a.kind) }}">{{ a.name }}</a> <span class="small muted">{{ (a.size / 1024)|round(1) }} KB · sha256 {{ a.sha256[:12] }}</span></li>{% endfor %}</ul>
+        {% for r in approval.approval.snapshot.responses %}<div class="small"><strong>{{ r.question }}</strong></div>{{ copy('resp-' ~ loop.index, r.answer) }}{% endfor %}
+        <form method="post" action="{{ url_for('main.app_submit', aid=app.id) }}">{{ csrf() }}
+          {% for m in methods %}
+            <label style="font-weight:normal"><input type="radio" name="method" value="{{ m.key }}" {{ 'checked' if loop.first }}> {{ m.label }}{% if m.connected %} <span class="badge ok">connected</span>{% endif %}</label>
+          {% endfor %}
+          {% if app.destination_kind == 'sandbox' %}<label>Sandbox behaviour</label><select name="sandbox_mode" style="max-width:300px">
+            <option value="confirm">Confirm receipt</option><option value="timeout_after_receipt">Time out after receiving</option>
+            <option value="timeout_before_receipt">Time out before receiving</option><option value="reject">Reject</option></select>{% endif %}
+          <div class="row end"><button class="big">{{ 'Start submission — I will confirm when done' if methods and methods[0].key == 'manual' else 'Submit approved packet' }}</button></div>
+        </form>
+      {% endif %}
+      {% if submissions %}<details><summary>All attempts ({{ submissions|length }})</summary><table><tr><th>#</th><th>Method</th><th>Status</th><th>Ref</th><th>Started</th></tr>
+        {% for s in submissions %}<tr><td>{{ s.id }}</td><td>{{ s.method }}</td><td>{{ status_badge(s.status) }}</td><td class="small">{{ s.confirmation_ref or '' }}</td><td class="small">{{ s.started_at|dt }}</td></tr>{% endfor %}</table></details>{% endif %}
+    </div>
+
+    <!-- TRACKING -->
+    <div class="card" id="tracking">
+      <h2>Tracking</h2>
+      <div class="grid2">
+        <form method="post" action="{{ url_for('main.app_track', aid=app.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status">
+          <label>Status after submission</label>
+          <div class="row"><select name="status" style="max-width:200px">{% for s in statuses if s != 'submitted' %}<option value="{{ s }}" {{ 'selected' if app.status == s }}>{{ s }}</option>{% endfor %}</select>
+            <input type="text" name="note" placeholder="Note (optional)" style="flex:1"><button class="secondary">Update</button></div>
+          <p class="small muted">“Submitted” is set only by a confirmed submission.</p>
+        </form>
+        <form method="post" action="{{ url_for('main.app_track', aid=app.id) }}">{{ csrf() }}<input type="hidden" name="action" value="note">
+          <label>Add a note, follow-up, interview or decision</label>
+          <div class="row"><select name="kind" style="max-width:140px"><option value="note">Note</option><option value="follow_up">Follow-up</option><option value="interview">Interview</option><option value="decision">Decision</option></select>
+            <input type="date" name="due_date" style="max-width:170px" title="Due / scheduled date (optional)"></div>
+          <textarea name="text" class="bullet"></textarea><div class="row end"><button class="secondary">Add</button></div>
+        </form>
+      </div>
+      <ul class="clean small">{% for e in events %}
+        <li><span class="badge">{{ e.kind.replace('_',' ') }}</span> {{ e.text }} <span class="muted">· {{ e.created_at|dt }}</span>
+          {% if e.due_date %}<strong> · due {{ e.due_date }}</strong>{% if not e.done %} <form class="inline" method="post" action="{{ url_for('main.app_track', aid=app.id) }}">{{ csrf() }}<input type="hidden" name="action" value="done"><input type="hidden" name="event_id" value="{{ e.id }}"><button class="ghost">mark done</button></form>{% else %} ✓{% endif %}{% endif %}</li>
+      {% endfor %}</ul>
+      <form method="post" action="{{ url_for('main.app_track', aid=app.id) }}" class="row end">{{ csrf() }}
+        {% if app.status == 'abandoned' %}<button class="secondary" name="action" value="reopen">Reopen</button>
+        {% elif app.status in ['in_review','approved'] %}<button class="danger" name="action" value="abandon">Set aside without applying</button>{% endif %}
+      </form>
+    </div>
+
+    <!-- MESSAGES -->
+    <div class="card" id="messages">
+      <h2>Messages to the employer</h2>
+      <p class="small muted">Every outbound email or message needs your approval of the exact recipient, subject and body. Editing clears the approval.</p>
+      {% for m in messages %}
+        <div class="req">
+          <div class="row"><strong>{{ m.subject }}</strong> <span class="muted small">to {{ m.to_addr }}</span><span class="spacer"></span>{{ status_badge(m.status) }}</div>
+          {% if m.detail %}<div class="small muted">{{ m.detail }}</div>{% endif %}
+          {% if m.status in ['draft','approved'] %}
+          <form method="post" action="{{ url_for('main.app_messages', aid=app.id) }}">{{ csrf() }}<input type="hidden" name="mid" value="{{ m.id }}">
+            <div class="grid2"><div><label>To</label><input type="email" name="to_addr" value="{{ m.to_addr }}"></div><div><label>Subject</label><input type="text" name="subject" value="{{ m.subject }}"></div></div>
+            <label>Body</label><textarea name="body">{{ m.body }}</textarea>
+            <div class="row end">
+              <button class="secondary" name="action" value="save">Save edits</button>
+              {% if m.status == 'draft' %}<input type="hidden" name="hash" value="{{ m.hash_for_approval }}"><button name="action" value="approve">Approve this exact message</button>{% endif %}
+              {% if m.status == 'approved' %}
+                {% if app_cfg.smtp_host %}<button name="action" value="send">Send via SMTP</button>{% endif %}
+                <a class="btn secondary" href="mailto:{{ m.to_addr }}?subject={{ m.subject|urlencode }}&body={{ m.body|urlencode }}">Open in mail app</a>
+                <button class="secondary" name="action" value="mark_sent">I sent it</button>
+              {% endif %}
+            </div>
+          </form>
+          {% elif m.status == 'unknown' %}
+          <form method="post" action="{{ url_for('main.app_messages', aid=app.id) }}" class="row">{{ csrf() }}<input type="hidden" name="mid" value="{{ m.id }}">
+            <button name="action" value="mark_sent">Verified: it was sent</button><button class="secondary" name="action" value="mark_not_sent">Verified: not sent</button></form>
+          {% else %}<div class="small" style="white-space:pre-wrap">{{ m.body }}</div>{% endif %}
+        </div>
+      {% endfor %}
+      <details><summary>+ New message (e.g. follow-up)</summary>
+        <form method="post" action="{{ url_for('main.app_messages', aid=app.id) }}">{{ csrf() }}<input type="hidden" name="action" value="save">
+          <div class="grid2"><div><label>To</label><input type="email" name="to_addr"></div><div><label>Subject</label><input type="text" name="subject" value="Following up on my {{ job.title }} application"></div></div>
+          <label>Body</label><textarea name="body"></textarea><div class="row end"><button>Save draft</button></div>
+        </form></details>
+    </div>
+  </div>
+</div>
+{% endblock %}

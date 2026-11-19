@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, fit_badge, status_badge %}
+{% block title %}Jobs{% endblock %}
+{% block content %}
+<h1>Jobs</h1>
+<div class="grid2">
+  <div class="card" id="paste">
+    <h2>Paste a job description</h2>
+    <form method="post" action="{{ url_for('main.jobs_paste') }}">{{ csrf() }}
+      <div class="grid2">
+        <div><label>Title (optional — guessed from text)</label><input type="text" name="title"></div>
+        <div><label>Company (optional)</label><input type="text" name="company"></div>
+        <div><label>Location (optional)</label><input type="text" name="location"></div>
+        <div><label>Posting URL (recommended — used for dedupe and the official application)</label><input type="url" name="url" value="{{ prefill_url }}"></div>
+      </div>
+      <label>Full description</label><textarea name="description" class="tall" required></textarea>
+      <div class="row end"><button>Import and assess</button></div>
+    </form>
+  </div>
+  <div>
+    <div class="card">
+      <h2>Import from a link</h2>
+      <form method="post" action="{{ url_for('main.jobs_url') }}">{{ csrf() }}
+        <label>Posting URL</label><div class="row"><input type="url" name="url" required style="flex:1"><button>Fetch</button></div>
+        <p class="small muted">Works for public pages (most Greenhouse, Lever, Ashby, Workable pages). If a page needs a login or JavaScript, you'll be asked to paste the text instead.</p>
+      </form>
+    </div>
+    <div class="card" id="feeds">
+      <h2>Job feeds</h2>
+      {% if sources %}<table>{% for s in sources %}<tr><td>{{ feeds[s.kind].label }}: <strong>{{ s.label }}</strong> <span class="muted small">({{ s.identifier }})</span>
+        {% if s.last_run_at %}<div class="small muted">Last run {{ s.last_run_at|dt }} — {{ jload(s.last_result, {}) }}</div>{% endif %}</td>
+        <td><form method="post" action="{{ url_for('main.jobs_sources') }}">{{ csrf() }}<button class="ghost" name="delete" value="{{ s.id }}">Remove</button></form></td></tr>{% endfor %}</table>
+        <form method="post" action="{{ url_for('main.jobs_sources_run') }}">{{ csrf() }}<button class="secondary">Fetch from all sources</button>
+          <span class="small muted">Imports postings whose titles match your target titles.</span></form>{% endif %}
+      <form method="post" action="{{ url_for('main.jobs_sources') }}" style="margin-top:10px">{{ csrf() }}
+        <div class="grid3">
+          <div><label>Board</label><select name="kind">{% for k, f in feeds.items() %}<option value="{{ k }}">{{ f.label }}</option>{% endfor %}</select></div>
+          <div><label>Board token / slug</label><input type="text" name="identifier" placeholder="acme"></div>
+          <div><label>Company name</label><input type="text" name="label" placeholder="Acme Inc."></div>
+        </div>
+        <div class="row end"><button class="secondary">Add source</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row"><h2 style="margin:0">Ranked by fit</h2><span class="spacer"></span>
+    <a href="{{ url_for('main.jobs', show='all' if not show_all else None) }}" class="small">{{ 'Hide archived' if show_all else 'Show archived' }}</a></div>
+  <p class="small muted">Fit uses your confirmed facts and preferences. It's separate from the ATS check, which looks at resume text and format.</p>
+  {% if jobs %}
+  <table>
+    <tr><th>Fit</th><th>Role</th><th>Location</th><th>Strongest / gaps</th><th>Status</th></tr>
+    {% for j in jobs %}{% set f = j.fit_obj %}
+    <tr>
+      <td><div class="score">{{ j.fit_score|int if j.fit_score is not none else '–' }}</div>{{ fit_badge(f) }}</td>
+      <td><a href="{{ url_for('main.job', jid=j.id) }}"><strong>{{ j.title }}</strong></a><br>{{ j.company }}
+        {% if j.possible_duplicate_of %}<br><span class="badge warn">similar to #{{ j.possible_duplicate_of }}</span>{% endif %}</td>
+      <td class="small">{{ j.location or '—' }}<br><span class="muted">{{ j.remote_type or '' }}</span></td>
+      <td class="small">
+        {% if f.dealbreakers %}<span class="badge bad">Deal-breaker: {{ f.dealbreakers|join(', ') }}</span><br>{% endif %}
+        {% for b in f.blockers or [] %}<span class="badge bad">{{ b }}</span><br>{% endfor %}
+        {% if f.strongest %}✓ {{ f.strongest[0].text[:70] }}{% if f.strongest|length > 1 %} (+{{ f.strongest|length - 1 }}){% endif %}<br>{% endif %}
+        {% if f.gaps %}<span style="color:var(--bad)">✗ {{ f.gaps|length }} essential gap(s)</span>{% endif %}
+        {% if f.questions %} · <span class="muted">{{ f.questions|length }} open question(s)</span>{% endif %}
+      </td>
+      <td>{% if j.app_id %}<a href="{{ url_for('main.application', aid=j.app_id) }}">{{ status_badge(j.app_status) }}</a>{% else %}{{ status_badge(j.status) }}{% endif %}</td>
+    </tr>{% endfor %}
+  </table>
+  {% else %}<p class="muted">No jobs yet.</p>{% endif %}
+</div>
+{% endblock %}

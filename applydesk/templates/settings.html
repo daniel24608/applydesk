@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings and integrations</h1>
+<div class="card">
+  <table>
+    <tr><th>Capability</th><th>State</th><th>Notes</th></tr>
+    {% for i in integrations %}
+    <tr><td><strong>{{ i.name }}</strong></td>
+      <td><span class="badge {{ 'ok' if i.state in ('local','connected') else 'info' if i.state in ('network','manual') else '' }}">{{ i.state }}</span></td>
+      <td class="small">{{ i.detail }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+<div class="card">
+  <h2>Where your data lives</h2>
+  <p class="mono">{{ data_dir }}</p>
+  <p class="small muted">SQLite database, your original master resume, and generated packets. Credentials are read from environment variables or a git-ignored <span class="mono">.env</span> file and are never stored in the database. Logs record IDs and event types only — never resume text or answers.</p>
+</div>
+{% endblock %}

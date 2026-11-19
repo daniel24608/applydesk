@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Screening answers{% endblock %}
+{% block content %}
+<h1>Reusable screening answers</h1>
+<p class="muted">Sensitive questions — work authorization, sponsorship, salary, availability, relocation, voluntary self-identification — are only ever answered from what you save here. Leave a field blank to keep those questions <span class="badge warn">pending</span> in every application. Legal attestations are never pre-filled; you answer them per application.</p>
+<form method="post" class="card">{{ csrf() }}
+  <table>
+    <tr><th style="width:40%">Question</th><th>Your answer</th></tr>
+    {% for key, r in bank.items() %}
+      <tr><td><strong>{{ r.question }}</strong><div class="small muted">{{ key }}</div></td>
+          <td><textarea name="ans-{{ key }}" class="bullet" placeholder="Leave blank to keep this unresolved">{{ r.answer or '' }}</textarea></td></tr>
+    {% endfor %}
+    <tr><td><input type="text" name="new_key" placeholder="Custom key (e.g. portfolio_password_policy)"><input type="text" name="new_question" placeholder="Question text" style="margin-top:4px"></td>
+        <td><textarea name="new_answer" class="bullet" placeholder="Answer"></textarea></td></tr>
+  </table>
+  <h2 style="margin-top:20px">Terminology equivalences</h2>
+  <p class="small muted">When a posting uses a different word for something you did, ApplyDesk swaps in the employer's term only if the meaning is identical. Common abbreviations (Postgres → PostgreSQL, JS → JavaScript) are built in; add your own here.</p>
+  <table>
+    <tr><th>Your wording</th><th>Employer wording</th><th></th></tr>
+    {% for e in eqs %}<tr><td>{{ e.my_term }}</td><td>{{ e.employer_term }}</td><td><button class="ghost" name="eqdel-{{ e.id }}" value="1">Remove</button></td></tr>{% endfor %}
+    <tr><td><input type="text" name="eq_mine" placeholder="e.g. client onboarding"></td><td><input type="text" name="eq_theirs" placeholder="e.g. customer onboarding"></td><td></td></tr>
+  </table>
+  <div class="row end" style="margin-top:12px"><button class="big">Save</button></div>
+</form>
+{% endblock %}

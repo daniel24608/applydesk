@@ -1,0 +1,46 @@
+{% from "macros.html" import fit_badge, strength %}
+<div class="card" id="fit">
+  <div class="row"><h2 style="margin:0">Job-fit assessment</h2><span class="spacer"></span><span class="small muted">Separate from the ATS check · {{ fit.facts_used or 0 }} confirmed facts used</span></div>
+  <div class="row" style="margin:10px 0">
+    <div class="score">{{ fit.score if fit.score is not none else '–' }}<small>/100</small></div> {{ fit_badge(fit) }}
+    <span class="small muted">Essential coverage {{ ((fit.essential_coverage or 0) * 100)|int }}% · preferred {{ ((fit.preferred_coverage or 0) * 100)|int }}% · preferences {{ ((fit.preference_score or 0) * 100)|int }}%</span>
+  </div>
+  {% if fit.dealbreakers %}<p class="flash error">Deal-breaker found in posting: {{ fit.dealbreakers|join(', ') }}</p>{% endif %}
+  {% for b in fit.blockers or [] %}<p class="flash error">Eligibility conflict — {{ b }}</p>{% endfor %}
+
+  <div class="grid2">
+    <div>
+      <h3>Strongest matches</h3>
+      {% if fit.strongest %}<ul class="clean">{% for r in fit.strongest %}
+        <li><strong>{{ r.text }}</strong> <span class="badge">{{ r.level }}</span>
+          {% for e in r.evidence %}<div class="small muted">↳ {{ e.text[:140] }} <em>({{ e.where }}{% if e.fact_id %}, fact #{{ e.fact_id }}{% endif %})</em></div>{% endfor %}
+          {% if r.note %}<div class="small muted">{{ r.note }}</div>{% endif %}</li>{% endfor %}</ul>
+      {% else %}<p class="muted small">None yet. Confirm facts in your profile.</p>{% endif %}
+    </div>
+    <div>
+      <h3>Material gaps</h3>
+      {% if fit.gaps or fit.partial %}<ul class="clean">
+        {% for r in fit.gaps %}<li>{{ strength('none') }} {{ r.text }}{% if r.note %}<div class="small muted">{{ r.note }}</div>{% endif %}</li>{% endfor %}
+        {% for r in fit.partial %}<li>{{ strength('partial') }} {{ r.text }}{% if r.missing_terms %}<div class="small muted">No evidence for: {{ r.missing_terms|join(', ') }}</div>{% endif %}{% if r.note %}<div class="small muted">{{ r.note }}</div>{% endif %}</li>{% endfor %}
+      </ul>{% else %}<p class="muted small">No essential gaps found.</p>{% endif %}
+      <h3>Unresolved questions</h3>
+      {% if fit.questions %}<ul class="clean small">{% for q in fit.questions %}<li>{{ q }}</li>{% endfor %}</ul>{% else %}<p class="muted small">None.</p>{% endif %}
+    </div>
+  </div>
+
+  <details><summary>All requirements ({{ (fit.requirements or [])|length }} essential, {{ (fit.preferred or [])|length }} preferred)</summary>
+    {% for r in (fit.requirements or []) + (fit.preferred or []) %}
+      <div class="req">{{ strength(r.strength) }} <span class="badge">{{ r.level }}</span> {{ r.text }}
+        {% for e in r.evidence %}<div class="ev">↳ {{ e.text[:120] }} ({{ e.where }})</div>{% endfor %}</div>
+    {% endfor %}
+  </details>
+  <details><summary>Eligibility and location requirements ({{ (fit.eligibility or [])|length }})</summary>
+    {% for e in fit.eligibility or [] %}
+      <div class="req"><span class="badge {{ 'ok' if e.status == 'met' else 'bad' if e.status == 'conflict' else 'warn' }}">{{ e.status }}</span>
+        <strong>{{ e.key.replace('_',' ') }}</strong>: {{ e.text }}{% if e.answer %}<div class="ev">Your saved answer: {{ e.answer }}</div>{% endif %}{% if e.detail %}<div class="ev">{{ e.detail }}</div>{% endif %}</div>
+    {% else %}<p class="small muted">None detected.</p>{% endfor %}
+  </details>
+  <details><summary>Preferences match</summary>
+    {% for k, v in (fit.preferences or {}).items() %}<div class="req"><strong>{{ k }}</strong>: {{ v.detail }} {% if v.score is not none %}<span class="badge">{{ (v.score * 100)|int }}%</span>{% endif %}</div>{% endfor %}
+  </details>
+</div>

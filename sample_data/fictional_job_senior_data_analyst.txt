@@ -1,0 +1,25 @@
+Senior Data Analyst — Northwind Parcel (fictional)
+Location: Detroit, MI (Hybrid, 2 days on-site)
+
+About the role
+Northwind Parcel is hiring a Senior Data Analyst to help our operations teams make faster decisions.
+
+What you'll do
+- Own KPI reporting for regional operations and present insights to leadership
+- Build and maintain dashboards in Tableau or Power BI
+- Partner with engineering to improve data pipelines
+
+Requirements
+- 4+ years of experience in data analysis
+- Advanced SQL and Python
+- Experience building dashboards in Tableau
+- Strong communication skills and experience presenting to stakeholders
+- Bachelor's degree in Statistics, Economics, or a related field
+
+Preferred qualifications
+- Experience with dbt or Airflow
+- Logistics or supply chain domain experience
+- Experience mentoring analysts
+
+Must be authorized to work in the United States. We are unable to sponsor visas for this role.
+Salary range: $95,000 - $115,000. Please include a cover letter.

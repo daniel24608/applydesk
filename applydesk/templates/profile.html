@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, status_badge %}
+{% block title %}Profile{% endblock %}
+{% block content %}
+<h1>Profile and verified facts</h1>
+<p class="muted">Your master resume is the source of truth and is never edited. Everything parsed from it — and anything you add — stays <span class="badge warn">pending</span> until you confirm it. Only <span class="badge ok">confirmed</span> facts are used in applications.</p>
+
+<div class="grid2">
+  <div class="card">
+    <h2>Master resume</h2>
+    {% if master %}
+      <p><strong>{{ master.filename }}</strong> <span class="muted small">uploaded {{ master.uploaded_at|dt }}</span>
+        · <a href="{{ url_for('main.profile_resume_original') }}">download original</a></p>
+      {% for n in master.layout_notes %}<p class="note warn">⚠ {{ n }}</p>{% endfor %}
+    {% else %}
+      <p class="muted">No resume yet.</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('main.profile_resume') }}" enctype="multipart/form-data">{{ csrf() }}
+      <label>{{ 'Replace with a new master version' if master else 'Upload your master resume' }} (.docx, .pdf, .txt, .md)</label>
+      <div class="row"><input type="file" name="resume" accept=".docx,.pdf,.txt,.md" required> <button>Upload and parse</button></div>
+      {% if master %}
+      <div style="margin-top:8px">
+        <label style="font-weight:normal;margin:2px 0"><input type="radio" name="mode" value="replace" checked> <strong>Replace</strong> my previous resume — remove its entries and facts that aren't in the new one</label>
+        <label style="font-weight:normal;margin:2px 0 2px 22px" class="small"><input type="checkbox" name="drop_manual" value="1"> Also remove facts I added by hand</label>
+        <label style="font-weight:normal;margin:2px 0"><input type="radio" name="mode" value="add"> <strong>Add</strong> to my profile — keep everything I already have</label>
+      </div>
+      {% endif %}
+      <p class="small muted">Items that appear in both versions keep their confirmed status, so you don't re-review them. Everything new arrives as pending.</p>
+    </form>
+    {% if retired %}
+      <form method="post" action="{{ url_for('main.profile_restore', mid=master.id) }}" class="flash warn" style="margin-top:10px">{{ csrf() }}
+        This upload removed {{ retired }} item(s) from your previous resume.
+        <button class="secondary" onclick="return confirm('Bring back the {{ retired }} removed item(s)?')">Restore them</button></form>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>Contact</h2>
+    <form method="post" action="{{ url_for('main.profile_contact') }}">{{ csrf() }}
+      <div class="grid2">
+        <div><label>Full name</label><input type="text" name="full_name" value="{{ prof.full_name or '' }}"></div>
+        <div><label>Email</label><input type="email" name="email" value="{{ prof.email or '' }}"></div>
+        <div><label>Phone</label><input type="text" name="phone" value="{{ prof.phone or '' }}"></div>
+        <div><label>Location</label><input type="text" name="location" value="{{ prof.location or '' }}"></div>
+      </div>
+      <label>Links (one per line)</label><textarea name="links">{{ prof.links or '' }}</textarea>
+      <div class="row end"><button>Save contact</button></div>
+    </form>
+  </div>
+</div>
+
+{% if revisions %}
+<div class="card" style="border-color:#e3b04b">
+  <h2>Revisions waiting for review</h2>
+  <p class="small muted">Drafted from your answers to focused questions. Edit the wording so it's exactly true, then confirm.</p>
+  {% for f in revisions %}
+    <div class="fact pending" id="fact-{{ f.id }}">
+      <div>
+        <div class="small muted">Replaces: “{{ fact_by_id[f.supersedes_id].text if f.supersedes_id in fact_by_id else '—' }}”</div>
+        <form method="post" action="{{ url_for('main.fact_action', fid=f.id, action='confirm_edit') }}">{{ csrf() }}
+          <textarea name="text" class="bullet">{{ f.text }}</textarea>
+          <div class="row"><button>Confirm this wording</button>
+            <button class="danger" formaction="{{ url_for('main.fact_action', fid=f.id, action='reject') }}">Discard</button></div>
+        </form>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<form id="bulk" method="post" action="{{ url_for('main.profile_bulk') }}">{{ csrf() }}</form>
+{% if counts.all %}
+<div class="card bulkbar">
+  <div class="row">
+    <strong>Selected: <span id="sel-count">0</span></strong>
+    <button form="bulk" name="action" value="confirm" class="secondary">Confirm selected</button>
+    <button form="bulk" name="action" value="remove" class="danger" onclick="return confirm('Remove the selected items from your profile? Removing an entry removes its facts too.')">Remove selected</button>
+    <button type="button" class="ghost" data-select-all>Select all</button><button type="button" class="ghost" data-select-none>Clear selection</button>
+    <span class="spacer"></span>
+    {% if counts.pending %}
+    <form method="post" action="{{ url_for('main.facts_confirm_all') }}" onsubmit="return confirm('Confirm every pending item parsed from your resume? Only do this after reading them.');">{{ csrf() }}
+      <button class="secondary">Confirm all parsed…</button></form>
+    <form method="post" action="{{ url_for('main.profile_clear') }}" onsubmit="return confirm('Remove all {{ counts.pending }} pending item(s)? Confirmed items stay.');">{{ csrf() }}
+      <input type="hidden" name="scope" value="pending"><button class="danger">Remove all pending ({{ counts.pending }})</button></form>{% endif %}
+    <form method="post" action="{{ url_for('main.profile_clear') }}" onsubmit="return confirm('Remove ALL {{ counts.all }} entries and facts from your profile and start fresh? Contact details, preferences and saved screening answers are kept.');">{{ csrf() }}
+      <input type="hidden" name="scope" value="all"><button class="danger">Clear entire profile…</button></form>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="row"><h2 style="margin:0">Experience, projects, leadership and education</h2></div>
+  {% if not exps %}<p class="muted">Upload a resume, or add entries by uploading a short text file with headings.</p>{% endif %}
+  {% for e in exps %}
+    <div class="exp {{ e.status }}" id="exp-{{ e.id }}">
+      <div class="row">
+        <input type="checkbox" name="exp_ids" value="{{ e.id }}" form="bulk" class="sel" title="Select this entry (and its facts)" data-entry="{{ e.id }}">
+        <strong>{{ e.title or '(no title)' }}</strong>{% if e.org %}<span>· {{ e.org }}</span>{% endif %}
+        <span class="muted small">{{ e.location or '' }}{% if e.location and e.start_date %} · {% endif %}{{ e.start_date }}{% if e.end_date %} – {{ e.end_date }}{% endif %}</span>
+        <span class="badge">{{ e.kind }}</span> {{ status_badge(e.status) }}
+        {% if e.warnings %}<span class="badge bad" title="{{ e.warnings|join('; ') }}">check parsing</span>{% endif %}
+        <span class="spacer"></span>
+        {% if not loop.first %}<form class="inline" method="post" action="{{ url_for('main.experience_action', eid=e.id, action='merge_up') }}"
+            onsubmit="return confirm('Merge this entry into the one above? Its header text is appended to the last bullet above, and its bullets move there.');">{{ csrf() }}
+          <button class="ghost" title="Use when a wrapped line was split off as its own entry">Merge into entry above</button></form>{% endif %}
+        {% if e.status == 'pending' %}
+          <form class="inline" method="post" action="{{ url_for('main.facts_confirm_all') }}">{{ csrf() }}<input type="hidden" name="experience_id" value="{{ e.id }}"><button class="secondary">Confirm entry + its facts</button></form>
+        {% endif %}
+      </div>
+      {% if e.warnings %}<div class="note warn">Possible parsing problem: {{ e.warnings|join('; ') }}. Fix it under “Edit entry details”, or use “Merge into entry above” if this is a wrapped line.</div>{% endif %}
+      <details><summary>Edit entry details</summary>
+        <form method="post" action="{{ url_for('main.experience_action', eid=e.id, action='edit') }}">{{ csrf() }}
+          <div class="grid3">
+            <div><label>Official title / degree</label><input type="text" name="title" value="{{ e.title or '' }}"></div>
+            <div><label>Organization</label><input type="text" name="org" value="{{ e.org or '' }}"></div>
+            <div><label>Location</label><input type="text" name="location" value="{{ e.location or '' }}"></div>
+            <div><label>Start (e.g. Jun 2021)</label><input type="text" name="start_date" value="{{ e.start_date or '' }}"></div>
+            <div><label>End (or Present)</label><input type="text" name="end_date" value="{{ e.end_date or '' }}"></div>
+          </div>
+          <p class="small muted">Parsed from: {{ e.header_raw }}</p>
+          <div class="row"><label style="margin:0"><input type="checkbox" name="confirm" value="1"> Confirm after saving</label><button>Save</button>
+            <button class="danger" formaction="{{ url_for('main.experience_action', eid=e.id, action='reject') }}">Remove entry and its facts</button></div>
+        </form>
+      </details>
+      {% for f in by_exp.get(e.id, []) if not f.supersedes_id or f.status == 'confirmed' %}
+        <div class="fact {{ f.status }}" id="fact-{{ f.id }}">
+          <div><input type="checkbox" name="fact_ids" value="{{ f.id }}" form="bulk" class="sel" data-parent="{{ e.id }}">
+            {% if f.superseded %}<s class="muted">{{ f.text }}</s> <span class="small muted">(replaced by a confirmed revision)</span>{% else %}{{ f.text }}{% endif %}
+            <span class="small muted">#{{ f.id }}{% if f.source != 'resume_import' %} · added by {{ f.source.replace('_',' ') }}{% endif %}</span>
+            <details><summary>Edit</summary>
+              <form method="post" action="{{ url_for('main.fact_action', fid=f.id, action='confirm_edit') }}">{{ csrf() }}
+                <textarea name="text" class="bullet">{{ f.text }}</textarea><button>Save and confirm</button></form></details>
+          </div>
+          <div class="actions">{{ status_badge(f.status) }}
+            {% if f.status == 'pending' %}<form class="inline" method="post" action="{{ url_for('main.fact_action', fid=f.id, action='confirm') }}">{{ csrf() }}<button class="ghost">Confirm</button></form>{% endif %}
+            <form class="inline" method="post" action="{{ url_for('main.fact_action', fid=f.id, action='reject') }}">{{ csrf() }}<button class="ghost" title="Remove from profile">✕</button></form>
+          </div>
+        </div>
+      {% endfor %}
+      <details><summary>+ Add a verified fact to this entry</summary>
+        <form method="post" action="{{ url_for('main.fact_new') }}">{{ csrf() }}
+          <input type="hidden" name="experience_id" value="{{ e.id }}">
+          <textarea name="text" class="bullet" placeholder="e.g. Reduced report preparation time from 6 hours to 1 hour by automating data pulls"></textarea>
+          <div class="row"><select name="category" style="width:auto"><option value="accomplishment">Accomplishment / metric</option><option value="responsibility">Responsibility / leadership</option></select><button>Add (pending)</button></div>
+        </form>
+      </details>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h2>Skills, summary and other facts</h2>
+  {% for cat, fs in loose.items() %}
+    <h3>{{ cat.replace('_',' ').capitalize() }} <button type="button" class="ghost small" data-select-group="cat-{{ cat }}">select all</button></h3>
+    {% for f in fs if not f.supersedes_id or f.status == 'confirmed' %}
+      <div class="fact {{ f.status }}" id="fact-{{ f.id }}">
+        <div><input type="checkbox" name="fact_ids" value="{{ f.id }}" form="bulk" class="sel" data-group="cat-{{ cat }}">
+          {% if f.group_label %}<span class="muted small">{{ f.group_label }}:</span> {% endif %}{{ f.text }} <span class="small muted">#{{ f.id }}</span>
+          <details><summary>Edit</summary><form method="post" action="{{ url_for('main.fact_action', fid=f.id, action='confirm_edit') }}">{{ csrf() }}
+            <textarea name="text" class="bullet">{{ f.text }}</textarea><button>Save and confirm</button></form></details></div>
+        <div class="actions">{{ status_badge(f.status) }}
+          {% if f.status == 'pending' %}<form class="inline" method="post" action="{{ url_for('main.fact_action', fid=f.id, action='confirm') }}">{{ csrf() }}<button class="ghost">Confirm</button></form>{% endif %}
+          <form class="inline" method="post" action="{{ url_for('main.fact_action', fid=f.id, action='reject') }}">{{ csrf() }}<button class="ghost">✕</button></form></div>
+      </div>
+    {% endfor %}
+  {% endfor %}
+  <details open><summary>+ Add a skill, certification, award or other fact</summary>
+    <form method="post" action="{{ url_for('main.fact_new') }}">{{ csrf() }}
+      <div class="grid3">
+        <div><label>Fact</label><input type="text" name="text" placeholder="e.g. dbt"></div>
+        <div><label>Type</label><select name="category"><option value="skill">Skill / tool</option><option value="certification">Certification</option><option value="award">Award</option><option value="summary">Summary</option><option value="other">Other</option></select></div>
+        <div><label>Skill group (optional)</label><input type="text" name="group_label" placeholder="Tools"></div>
+      </div>
+      <div class="row end"><button>Add (pending)</button></div>
+    </form>
+  </details>
+</div>
+{% endblock %}

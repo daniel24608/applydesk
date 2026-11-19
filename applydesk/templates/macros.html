@@ -1,0 +1,22 @@
+{% macro csrf() %}<input type="hidden" name="_csrf" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro status_badge(s) -%}
+  {%- set cls = {'confirmed':'ok','pending':'warn','rejected':'bad','submitted':'ok','approved':'info','in_review':'warn',
+     'submitting':'info','submission_unknown':'bad','interviewing':'ok','offer':'ok','rejected':'bad','withdrawn':'','closed':'',
+     'awaiting_user':'info','in_flight':'info','unknown':'bad','not_received':'warn','failed':'bad','cancelled':'',
+     'drafted':'info','draft':'warn','sent':'ok','abandoned':'', 'new':'info', 'applying':'info', 'archived':''}.get(s, '') -%}
+  <span class="badge {{ cls }}">{{ (s or '').replace('_', ' ') }}</span>
+{%- endmacro %}
+
+{% macro fit_badge(fit) -%}
+  {%- set l = fit.get('label', '') -%}
+  <span class="badge {{ 'ok' if l == 'Strong fit' else 'info' if l == 'Possible fit' else 'bad' if l in ('Excluded','Blocked') else 'warn' }}">{{ l or 'Not scored' }}</span>
+{%- endmacro %}
+
+{% macro strength(s) -%}
+  <span class="badge {{ 'ok' if s == 'strong' else 'warn' if s == 'partial' else 'bad' }}">{{ s }}</span>
+{%- endmacro %}
+
+{% macro copy(id, text) -%}
+<div class="copybox"><button class="copy secondary" data-target="{{ id }}" type="button">Copy</button><pre id="{{ id }}">{{ text }}</pre></div>
+{%- endmacro %}

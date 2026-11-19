@@ -1,0 +1,7 @@
+Are you legally authorized to work in the United States?
+Will you now or in the future require sponsorship for employment visa status?
+What are your salary expectations?
+Describe a time you used data to change an operational decision.
+How many years of SQL experience do you have?
+Why are you interested in Northwind Parcel?
+I certify that the information in this application is true and complete.

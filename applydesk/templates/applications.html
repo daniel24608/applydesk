@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros.html" import status_badge %}
+{% block title %}Applications{% endblock %}
+{% block content %}
+<h1>Applications</h1>
+<div class="card">
+{% if apps %}
+<table>
+  <tr><th>#</th><th>Role</th><th>Status</th><th>Fit</th><th>Resume</th><th>Submitted</th><th>Next follow-up</th><th>Updated</th></tr>
+  {% for a in apps %}
+  <tr>
+    <td>{{ a.id }}</td>
+    <td><a href="{{ url_for('main.application', aid=a.id) }}"><strong>{{ a.title }}</strong></a><br><span class="small muted">{{ a.company }}</span></td>
+    <td>{{ status_badge(a.status) }}</td>
+    <td>{{ a.fit_score|int if a.fit_score is not none else '–' }}</td>
+    <td class="small">v{{ a.rv or '–' }}</td>
+    <td class="small">{{ a.submitted_at|dt if a.submitted_at else '—' }}</td>
+    <td class="small">{{ a.next_due or '—' }}</td>
+    <td class="small muted">{{ a.updated_at|dt }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No applications yet. Open a job and choose “Start application”.</p>{% endif %}
+</div>
+{% endblock %}

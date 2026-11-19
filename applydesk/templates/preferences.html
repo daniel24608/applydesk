@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Preferences{% endblock %}
+{% block content %}
+<h1>Job preferences</h1>
+<form method="post" class="card">{{ csrf() }}
+  <div class="grid2">
+    <div><label>Target titles (one per line)</label><textarea name="target_titles" placeholder="Data Analyst&#10;Business Intelligence Analyst">{{ prefs.target_titles|join('\n') }}</textarea></div>
+    <div><label>Seniority (one per line: intern, junior, associate, mid, senior, staff, lead, manager, director…)</label><textarea name="seniority">{{ prefs.seniority|join('\n') }}</textarea></div>
+    <div><label>Preferred locations (one per line, e.g. "Detroit, MI")</label><textarea name="locations">{{ prefs.locations|join('\n') }}</textarea></div>
+    <div><label>Work arrangement</label>
+      <select name="remote_pref">{% for k, v in [('any','Any'),('remote','Remote only'),('hybrid','Hybrid or remote'),('onsite','On-site OK')] %}<option value="{{ k }}" {{ 'selected' if prefs.remote_pref == k }}>{{ v }}</option>{% endfor %}</select>
+      <label>Minimum base salary (optional, numbers only)</label><input type="number" name="min_salary" value="{{ prefs.min_salary or '' }}"></div>
+    <div><label>Deal-breakers (one per line; matched as phrases in the posting)</label><textarea name="dealbreakers" placeholder="commission only&#10;unpaid">{{ prefs.dealbreakers|join('\n') }}</textarea>
+      <p class="small muted">Jobs that contain a deal-breaker are ranked last and marked Excluded.</p></div>
+    <div><label>Avoid-listed words (flagged in resume bullets)</label><textarea name="avoid_words">{{ prefs.avoid_words|join('\n') }}</textarea></div>
+  </div>
+  <div class="row end"><button class="big">Save and re-rank jobs</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,11 @@
+Machine Learning Engineer — Halcyon Robotics (fictional)
+Location: San Francisco, CA (On-site)
+
+Requirements
+- 5+ years building production machine learning systems
+- Expert in PyTorch and Kubernetes
+- Experience with C++ and real-time systems
+- MS or PhD in Computer Science
+
+Nice to have
+- Computer vision research publications

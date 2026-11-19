@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "macros.html" import status_badge, fit_badge %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div class="grid3">
+  <div class="card">
+    <h2>Setup</h2>
+    <ul class="progress">
+      {% for s in setup %}<li class="{{ 'done' if s.done }}">{{ '✓' if s.done else '○' }} <a href="{{ s.url }}">{{ s.label }}</a></li>{% endfor %}
+    </ul>
+    <p class="small muted">You can start with just a resume and a pasted job description.</p>
+  </div>
+  <div class="card">
+    <h2>Pipeline</h2>
+    <dl class="kv">
+      {% for k in ['in_review','approved','submitting','submission_unknown','submitted','interviewing','offer','rejected'] %}
+        <dt>{{ k.replace('_',' ').capitalize() }}</dt><dd>{{ counts.get(k, 0) }}</dd>
+      {% endfor %}
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Follow-ups due</h2>
+    {% if due %}<ul class="clean">{% for e in due %}
+      <li><strong>{{ e.due_date }}</strong> · <a href="{{ url_for('main.application', aid=e.application_id) }}#tracking">{{ e.company }} — {{ e.title }}</a><br><span class="small">{{ e.text }}</span></li>
+    {% endfor %}</ul>{% else %}<p class="muted">Nothing scheduled.</p>{% endif %}
+  </div>
+</div>
+<div class="grid2">
+  <div class="card">
+    <h2>Needs your attention</h2>
+    {% if attention %}<table><tr><th>Application</th><th>Status</th></tr>
+      {% for a in attention %}<tr><td><a href="{{ url_for('main.application', aid=a.id) }}">{{ a.company }} — {{ a.title }}</a></td><td>{{ status_badge(a.status) }}</td></tr>{% endfor %}
+    </table>{% else %}<p class="muted">No open applications.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Top-ranked jobs without an application</h2>
+    {% if top_jobs %}<table><tr><th>Fit</th><th>Role</th></tr>
+      {% for j in top_jobs %}<tr><td>{{ j.fit_score|int if j.fit_score is not none else '–' }} {{ fit_badge(j.fit_obj) }}</td>
+      <td><a href="{{ url_for('main.job', jid=j.id) }}">{{ j.title }}</a><br><span class="small muted">{{ j.company }} · {{ j.location or 'location not stated' }}</span></td></tr>{% endfor %}
+    </table>{% else %}<p class="muted">No jobs yet. <a href="{{ url_for('main.jobs') }}">Import one</a>.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

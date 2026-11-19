@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, copy %}
+{% block title %}Approve · {{ job.company }}{% endblock %}
+{% block content %}
+<h1>Approve this application</h1>
+<p class="muted">This is exactly what will be submitted. If anything here changes after you approve — a word in the resume, an answer, an attachment, the destination — the approval is cleared and you'll be asked again.</p>
+{% if blockers %}
+  <div class="flash error"><strong>Can't approve yet.</strong>
+    <ul>{% for b in blockers %}<li><a href="{{ url_for('main.application', aid=app.id) }}#{{ b.anchor }}">{{ b.label }}</a>{% if b.detail %} — {{ b.detail }}{% endif %}</li>{% endfor %}</ul></div>
+{% endif %}
+<div class="card approval-box">
+  <dl class="kv">
+    <dt>Company</dt><dd><strong>{{ manifest.company }}</strong></dd>
+    <dt>Role</dt><dd><strong>{{ manifest.role }}</strong></dd>
+    <dt>Destination</dt><dd>
+      {% if manifest.destination.kind == 'url' %}Employer's application page: <a href="{{ manifest.destination.value }}" target="_blank" rel="noopener noreferrer">{{ manifest.destination.value }} ↗</a>
+      {% elif manifest.destination.kind == 'email' %}Email to <strong>{{ manifest.destination.value }}</strong> — subject “{{ manifest.destination.subject }}”
+      {% else %}{{ manifest.destination.kind }}: {{ manifest.destination.value }}{% endif %}</dd>
+    <dt>Resume version</dt><dd>v{{ manifest.resume_version }}</dd>
+    <dt>Packet hash</dt><dd class="mono">{{ manifest.hash }}</dd>
+  </dl>
+  <h2 style="margin-top:16px">Attachments ({{ manifest.attachments|length }})</h2>
+  <table><tr><th>File</th><th>Size</th><th>SHA-256</th></tr>
+    {% for a in manifest.attachments %}<tr><td><a href="{{ url_for('main.app_file', aid=app.id, which=a.kind) }}">{{ a.name }}</a></td><td>{{ (a.size / 1024)|round(1) }} KB</td><td class="mono">{{ a.sha256[:24] }}…</td></tr>{% endfor %}</table>
+  <p class="small muted">Open each file before approving. These exact bytes are what you'll upload or send.</p>
+  {% if manifest.destination.kind == 'email' %}<h2>Email body</h2>{{ copy('email-body', manifest.destination.body) }}{% endif %}
+  {% if cover and app.include_cover_letter %}<h2>Cover letter text</h2>{{ copy('cl', cover.text) }}{% endif %}
+  <h2>Screening responses ({{ manifest.responses|length }})</h2>
+  {% for r in manifest.responses %}<div class="small"><strong>{{ r.question }}</strong></div>{{ copy('r' ~ loop.index, r.answer or '(unresolved)') }}{% else %}<p class="muted small">None.</p>{% endfor %}
+  {% set soft = checklist|rejectattr('blocking')|rejectattr('ok')|list %}
+  {% if soft %}<h2>Not blocking, but worth a look</h2>{% for i in soft %}<div class="check soft"><span class="icon">!</span><span>{{ i.label }}{% if i.detail %} — <span class="small muted">{{ i.detail }}</span>{% endif %}</span></div>{% endfor %}{% endif %}
+  <form method="post" style="margin-top:14px">{{ csrf() }}
+    <input type="hidden" name="hash" value="{{ manifest.hash }}">
+    <label style="font-weight:normal"><input type="checkbox" name="confirm_reviewed" value="1"> I reviewed the company, role, destination, every attachment and every response above, and I approve submitting exactly this.</label>
+    <div class="row end"><a class="btn secondary" href="{{ url_for('main.application', aid=app.id) }}">Back to review</a>
+      <button class="big" {{ 'disabled' if blockers }}>Approve</button></div>
+  </form>
+</div>
+{% endblock %}
