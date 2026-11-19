@@ -49,6 +49,14 @@ def fit_resume(db: DB, app_id: int, target: int | None = None) -> int | None:
     return vid
 
 
+def accept_ai_rewrites(db: DB, app_id: int, ids: list[int]) -> int | None:
+    from .airewrite import accept
+    vid = accept(db, app_id, ids)
+    if vid:
+        invalidate(db, app_id, "AI rewrites accepted.")
+    return vid
+
+
 def edit_resume(db: DB, app_id: int, form: dict) -> int:
     before = db.val("SELECT MAX(id) FROM resume_versions WHERE application_id = ?", app_id)
     vid = edit_version(db, app_id, form)

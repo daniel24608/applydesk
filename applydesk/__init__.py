@@ -41,6 +41,9 @@ def configure_logging() -> None:
     for name in ("werkzeug",):
         lg = logging.getLogger(name)
         lg.addFilter(RedactingFilter())
+    # PDF and font libraries log raw document text at DEBUG level; never let resume text reach the logs.
+    for name in ("pdfminer", "pdfplumber", "pypdf", "pypdfium2", "fontTools", "PIL", "reportlab", "docx"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def create_app(config: Config | None = None) -> Flask:
