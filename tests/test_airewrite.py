@@ -207,7 +207,7 @@ def test_paste_flow_over_http_and_no_text_in_logs(cfg, caplog, tmp_path):
     aid = int(c.post(f"/jobs/{jid}/apply").headers["Location"].split("/")[-1].split("#")[0])
     page = c.get(f"/applications/{aid}").data.decode()
     assert "AI rewrites" in page and "Copy prompt" in page and "Check reply" in page
-    assert 'href="#ai"' in page and "ApplyDesk 1.2.0" in page  # reachable from the top menu; version visible
+    assert 'href="#ai"' in page and "ApplyDesk 1.3.0" in page  # reachable from the top menu; version visible
     good = "Presented monthly category findings to store managers"
     page = c.post(f"/applications/{aid}/ai", data={"action": "paste", "reply": reply({"bullet_id": PRESENT, "text": good})},
                   follow_redirects=True).data.decode()
@@ -231,3 +231,50 @@ def test_pdf_libraries_never_log_document_text(cfg, tmp_path, caplog):
                        {"text": "Reconciled fictional ledger entries for the rowing club", "fact_ids": [], "include": True}]}]}]}
     extract_text(resume_pdf(content, tmp_path / "r.pdf"))
     assert "rowing club" not in caplog.text.lower()
+
+
+def test_application_without_resume_version_shows_reason_and_retry(db, cfg, ready, monkeypatch):
+    """Regression: if tailoring failed when the application was started, the page crashed (UndefinedError)."""
+    from applydesk import create_app, tailor as T
+    from applydesk import workflow as Wf
+
+    def boom(*a, **k):
+        raise ValueError("simulated failure")
+    monkeypatch.setattr(Wf, "tailor", boom)
+    app_id = W.create_application(db, cfg, ready["job_id"])  # application kept, failure recorded
+    assert current_version(db, app_id) is None
+    ev = db.one("SELECT text FROM events WHERE application_id = ? AND kind = 'tailor_failed'", app_id)
+    assert ev and ev["text"].startswith("ValueError")
+    monkeypatch.undo()
+    c = create_app(cfg).test_client()
+    page = c.get(f"/applications/{app_id}").data.decode()
+    assert "No tailored resume has been generated" in page and "ValueError" in page and "Generate tailored resume" in page
+    page = c.post(f"/applications/{app_id}/resume", data={"action": "regenerate"}, follow_redirects=True).data.decode()
+    assert "Tailored resume — v1" in page
+
+
+def test_page_fit_failure_keeps_the_resume(db, cfg, ready, monkeypatch):
+    from applydesk import tailor as T
+
+    def boom(*a, **k):
+        raise OSError("simulated")
+    monkeypatch.setattr(T, "fit_to_pages", boom)
+    app_id = W.create_application(db, cfg, ready["job_id"])
+    v = current_version(db, app_id)
+    assert v and any(c["type"] == "fit_error" for c in v["changes"])
+
+
+def test_error_page_names_code_location(cfg, monkeypatch):
+    from applydesk import create_app, web
+    monkeypatch.setattr(web, "_app_ctx", lambda aid: (_ for _ in ()).throw(KeyError("x")))
+    page = create_app(cfg).test_client().get("/applications/1").data.decode()
+    assert "KeyError" in page and "web.py, line" in page
+
+
+def test_dark_mode_toggle_and_theme_tokens(cfg):
+    from applydesk import create_app
+    from conftest import ROOT
+    page = create_app(cfg).test_client().get("/").data.decode()
+    assert 'id="theme-toggle"' in page and "applydesk-theme" in page
+    css = (ROOT / "applydesk" / "static" / "style.css").read_text()
+    assert ':root[data-theme="dark"]' in css and '(prefers-color-scheme: dark)' in css and ':root:not([data-theme="light"])' in css

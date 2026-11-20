@@ -470,7 +470,8 @@ def _app_ctx(aid: int) -> dict:
         "submissions": S.for_app(d, aid), "methods": S.available_methods(cfg(), app),
         "events": d.all("SELECT * FROM events WHERE application_id = ? ORDER BY id DESC", aid),
         "messages": _messages(d, aid),
-        "facts": fact_rows, "llm_on": bool(cfg().anthropic_api_key), "ai": _ai_ctx(d, aid), "statuses": W.TRACKING_STATUSES,
+        "facts": fact_rows, "llm_on": bool(cfg().anthropic_api_key), "ai": _ai_ctx(d, aid),
+        "tailor_error": (d.one("SELECT text FROM events WHERE application_id = ? AND kind = 'tailor_failed' ORDER BY id DESC LIMIT 1", aid) or {}).get("text"), "statuses": W.TRACKING_STATUSES,
         "cl_numbers": D.cover_letter_numbers_check(d, D.current_cover_letter(d, aid)["text"]) if D.current_cover_letter(d, aid) else [],
     }
 
@@ -494,8 +495,13 @@ def app_resume(aid):
     d = db()
     action = request.form.get("action", "save")
     if action == "regenerate":
-        W.retailor(d, cfg(), aid)
-        flash("Regenerated from your current confirmed facts.", "ok")
+        try:
+            W.retailor(d, cfg(), aid)
+            flash("Regenerated from your current confirmed facts.", "ok")
+        except Exception as e:  # show the reason; never lose the application
+            from .packet import log_event
+            log_event(d, aid, "tailor_failed", W.describe_error(e))
+            flash("Couldn't generate the tailored resume: " + W.describe_error(e), "error")
     elif action == "fit":
         raw = (request.form.get("page_target") or "").strip()
         target = int(raw) if raw.isdigit() and 1 <= int(raw) <= 5 else None

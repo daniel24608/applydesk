@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ApplyDesk{% endblock %} · ApplyDesk</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script>/* apply the saved theme before the page paints */
+    try { var t = localStorage.getItem("applydesk-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
 </head>
 <body>
 <header class="top">
@@ -20,6 +23,7 @@
     <a href="{{ url_for('main.applications') }}" class="{{ 'active' if ep.startswith('main.app') }}">Applications</a>
     <a href="{{ url_for('main.settings') }}" class="{{ 'active' if ep == 'main.settings' }}">Settings</a>
   </nav>
+  <button type="button" class="theme-toggle" id="theme-toggle" title="Switch between light and dark mode">Dark mode</button>
 </header>
 <main>
   {% with msgs = get_flashed_messages(with_categories=true) %}

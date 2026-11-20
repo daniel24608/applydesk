@@ -2,6 +2,8 @@
 be submitted invalidates any existing approval."""
 from __future__ import annotations
 
+import logging
+
 from .db import DB, jload, now
 from .drafting import (add_questions, current_cover_letter, default_questions, draft_cover_letter, save_cover_letter,
                        update_answer)
@@ -13,6 +15,16 @@ from .tailor import apply_fact_revisions, edit_version, propose_revision, refit_
 APP_STATUSES = ["abandoned", "in_review", "approved", "submitting", "submission_unknown", "submitted", "interviewing", "offer",
                 "rejected", "withdrawn", "closed"]
 TRACKING_STATUSES = ["submitted", "interviewing", "offer", "rejected", "withdrawn", "closed"]
+
+
+def describe_error(e: Exception) -> str:
+    """Error type and code location for the screen; never resume text."""
+    from . import code_location
+    loc = code_location(e)
+    where = f" (in {loc})" if loc else ""
+    from .tailor import TailorError
+    msg = str(e) if isinstance(e, TailorError) else e.__class__.__name__
+    return msg + where
 
 
 def create_application(db: DB, cfg, job_id: int) -> int:
@@ -29,7 +41,11 @@ def create_application(db: DB, cfg, job_id: int) -> int:
             1 if parsed.get("cover_letter_required") else 0, 1 if parsed.get("cover_letter_required") else 0, now(), now())
         db.run("UPDATE jobs SET status = 'applying' WHERE id = ?", job_id)
         log_event(db, app_id, "created", f"Application started for {job['title']} at {job['company']}.")
-    tailor(db, app_id, cfg.max_bullets_per_entry)
+    try:
+        tailor(db, app_id, cfg.max_bullets_per_entry)
+    except Exception as e:  # keep the application; the review screen shows why and offers to retry
+        log_event(db, app_id, "tailor_failed", describe_error(e))
+        logging.getLogger("applydesk.workflow").error("Tailoring failed for application %s: %s", app_id, e.__class__.__name__)
     add_questions(db, app_id, default_questions(parsed))
     if parsed.get("cover_letter_required"):
         save_cover_letter(db, app_id, draft_cover_letter(db, app_id, fit), "generated")

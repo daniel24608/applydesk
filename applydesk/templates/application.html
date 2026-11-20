@@ -30,6 +30,13 @@
 
     <!-- RESUME -->
     <div class="card" id="resume">
+      {% if not ver %}
+      <h2>Tailored resume</h2>
+      <div class="note flag">No tailored resume has been generated for this application yet{% if tailor_error %}: {{ tailor_error }}{% else %}.{% endif %}</div>
+      <form method="post" action="{{ url_for('main.app_resume', aid=app.id) }}">{{ csrf() }}
+        <button name="action" value="regenerate">Generate tailored resume</button>
+      </form>
+      {% else %}
       <div class="row"><h2 style="margin:0">Tailored resume — v{{ ver.version }}</h2><span class="small muted">({{ ver.origin }}, {{ ver.created_at|dt }})</span><span class="spacer"></span>
         <a class="btn secondary" href="#ai">AI rewrites</a>
         <a class="btn secondary" href="{{ url_for('main.app_file', aid=app.id, which='resume') }}">Download {{ app.resume_format|upper }}</a></div>
@@ -94,6 +101,7 @@
         </div>
       </form>
       {% if versions|length > 1 %}<details><summary>Version history ({{ versions|length }})</summary><ul class="clean small">{% for v in versions %}<li>v{{ v.version }} · {{ v.origin }} · {{ v.created_at|dt }}</li>{% endfor %}</ul></details>{% endif %}
+    {% endif %}
     </div>
 
     <!-- AI REWRITES -->
@@ -151,7 +159,7 @@
     <!-- CHANGES -->
     <div class="card" id="changes">
       <h2>Changes from your master resume</h2>
-      {% set ch = ver.changes %}
+      {% set ch = ver.changes if ver else [] %}
       {% if ch %}{% for c in ch %}
         <div class="change"><span class="badge">{{ c.type.replace('_',' ') }}</span>{% if c.where %} <strong>{{ c.where }}:</strong>{% endif %} {{ c.reason }}
           {% if c.before or c.after %}<div>{% if c.before %}<del>{{ c.before }}</del>{% endif %}{% if c.after %} → <ins>{{ c.after }}</ins>{% endif %}</div>{% endif %}

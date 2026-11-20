@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
 import traceback
 
@@ -10,7 +11,7 @@ from flask import Flask, abort, g, request, session
 from .config import Config
 from .db import DB
 
-__version__ = "1.2.0"  # 1.1 page fit, 1.2 AI rewrites
+__version__ = "1.3.0"  # 1.1 page fit, 1.2 AI rewrites, 1.3 crash fixes + dark mode
 
 
 class RedactingFilter(logging.Filter):
@@ -28,6 +29,13 @@ class RedactingFilter(logging.Filter):
             msg = msg[:300] + " …[truncated]"
         record.msg, record.args = msg, ()
         return True
+
+
+def code_location(e: BaseException) -> str:
+    """'file.py, line N' of the innermost ApplyDesk frame (code or template). Never includes values."""
+    pkg = os.path.dirname(os.path.abspath(__file__))
+    frames = [f for f in traceback.extract_tb(e.__traceback__) if os.path.abspath(f.filename).startswith(pkg + os.sep)]
+    return f"{os.path.basename(frames[-1].filename)}, line {frames[-1].lineno}" if frames else ""
 
 
 def configure_logging() -> None:
@@ -98,7 +106,8 @@ def create_app(config: Config | None = None) -> Flask:
         tb = "".join(traceback.format_tb(e.__traceback__)[-3:])
         logging.getLogger("applydesk").error("Unhandled %s on %s %s\n%s", e.__class__.__name__, request.method, request.path, tb)
         from flask import render_template
-        return render_template("error.html", error=e.__class__.__name__), 500
+        where = code_location(e)
+        return render_template("error.html", error=e.__class__.__name__, where=where), 500
 
     from .web import bp
     app.register_blueprint(bp)

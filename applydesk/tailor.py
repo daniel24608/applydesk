@@ -326,8 +326,13 @@ def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated",
     content["excluded_unconfirmed"] = excluded_unconfirmed
     if fit_pages:
         target, source = master_page_target(master)
-        content, fit_changes = fit_to_pages(content, target, source)
-        changes.extend(fit_changes)
+        try:
+            content, fit_changes = fit_to_pages(content, target, source)
+            changes.extend(fit_changes)
+        except Exception as e:  # never lose the tailored resume over page fitting
+            changes.append({"type": "fit_error", "before": "", "after": "",
+                            "reason": f"Couldn't fit to {target} page(s) ({e.__class__.__name__}). "
+                                      "The resume was kept as is; check its length before submitting."})
     vid = save_version(db, app_id, content, changes, origin)
     generate_questions(db, app_id, content)
     return vid
