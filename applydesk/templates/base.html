@@ -26,6 +26,11 @@
   <button type="button" class="theme-toggle" id="theme-toggle" title="Switch between light and dark mode">Dark mode</button>
 </header>
 <main>
+  {% if missing_packages %}<div class="flash error">
+    <strong>Missing Python package{{ 's' if missing_packages|length > 1 }}: {{ missing_packages|join(', ') }}.</strong>
+    Some features (such as PDF export and page fitting) won't work until {{ 'they are' if missing_packages|length > 1 else 'it is' }} installed.
+    Stop ApplyDesk (Ctrl+C), run <code>python -m pip install -r requirements.txt</code> in the ApplyDesk folder, then start it again with <code>python run.py</code>.
+  </div>{% endif %}
   {% with msgs = get_flashed_messages(with_categories=true) %}
     {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
   {% endwith %}

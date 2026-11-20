@@ -16,7 +16,7 @@ from pathlib import Path
 from .db import DB, jdump, jload, now
 from .drafting import PLACEHOLDER_RE, answers_for, current_cover_letter
 from .profile import get_profile
-from .render import presentation_check, resume_docx, resume_lines, resume_pdf, resume_txt, sha256_file, text_docx, text_pdf
+from .render import ExportUnavailable, presentation_check, resume_docx, resume_lines, resume_pdf, resume_txt, sha256_file, text_docx, text_pdf
 from .tailor import claims_report, current_version
 
 FINAL_STATUSES = ("submitted", "interviewing", "offer", "rejected", "withdrawn", "closed")
@@ -44,14 +44,20 @@ def build_packet(db: DB, cfg, app_id: int, out_dir: Path) -> dict:
     fmt = app["resume_format"] if app["resume_format"] in ("pdf", "docx") else "pdf"
     if ver:
         rp = out_dir / f"{base}_Resume.{fmt}"
-        (resume_pdf if fmt == "pdf" else resume_docx)(ver["content"], rp)
-        attachments.append({"name": rp.name, "kind": "resume", "sha256": sha256_file(rp), "size": rp.stat().st_size})
+        try:
+            (resume_pdf if fmt == "pdf" else resume_docx)(ver["content"], rp)
+            attachments.append({"name": rp.name, "kind": "resume", "sha256": sha256_file(rp), "size": rp.stat().st_size})
+        except ExportUnavailable as e:  # shown as a blocking checklist item; approval is impossible
+            attachments.append({"name": rp.name, "kind": "resume", "sha256": "unavailable", "size": 0, "error": str(e)})
     cl = current_cover_letter(db, app_id)
     if app["include_cover_letter"] and cl:
         paras = [p for p in cl["text"].split("\n\n") if p.strip()]
         cp = out_dir / f"{base}_Cover_Letter.{fmt}"
-        (text_pdf if fmt == "pdf" else text_docx)(f"Cover letter - {job['company']}", paras, cp)
-        attachments.append({"name": cp.name, "kind": "cover_letter", "sha256": sha256_file(cp), "size": cp.stat().st_size})
+        try:
+            (text_pdf if fmt == "pdf" else text_docx)(f"Cover letter - {job['company']}", paras, cp)
+            attachments.append({"name": cp.name, "kind": "cover_letter", "sha256": sha256_file(cp), "size": cp.stat().st_size})
+        except ExportUnavailable as e:
+            attachments.append({"name": cp.name, "kind": "cover_letter", "sha256": "unavailable", "size": 0, "error": str(e)})
     answers = [a for a in answers_for(db, app_id) if a["include"]]
     responses = [{"question": a["question"], "answer": a["answer"], "status": a["status"]} for a in answers]
     dest = {"kind": app["destination_kind"] or "url", "value": (app["destination"] or "").strip()}
@@ -89,6 +95,10 @@ def checklist(db: DB, cfg, app_id: int, manifest: dict | None = None) -> list[di
         items.append({"label": label, "ok": bool(ok), "blocking": blocking, "detail": detail, "anchor": anchor})
 
     add("Tailored resume generated", ver is not None, anchor="resume")
+    if manifest is None:
+        manifest = current_packet(db, cfg, app_id)
+    broken = [x for x in (manifest or {}).get("attachments", []) if x.get("error")]
+    add("Attachment files can be created", not broken, detail=broken[0]["error"] if broken else "", anchor="destination")
     add("Name and email in your profile", prof.get("full_name") and prof.get("email"), detail="Profile → Contact", anchor="resume")
     if ver:
         cr = claims_report(db, ver["content"])
@@ -272,7 +282,8 @@ def export_zip(db: DB, cfg, app_id: int, use_approved: bool = True) -> tuple[Pat
     out = app_dir(cfg, app_id) / f"packet_{safe(job['company'])}_{label}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for a in m["attachments"]:
-            z.write(src / a["name"], a["name"])
+            if not a.get("error"):
+                z.write(src / a["name"], a["name"])
         z.writestr("screening_answers.md", answers_markdown(job, m["responses"]))
         if ver:
             z.writestr("resume_plain_text.txt", resume_txt(ver["content"]))
@@ -285,7 +296,21 @@ def presentation_for(db: DB, cfg, app_id: int) -> dict | None:
     ver = current_version(db, app_id)
     if not ver:
         return None
+    problems = []
     with tempfile.TemporaryDirectory(dir=app_dir(cfg, app_id)) as td:
-        pdf = resume_pdf(ver["content"], Path(td) / "r.pdf")
-        dx = resume_docx(ver["content"], Path(td) / "r.docx")
-        return presentation_check(ver["content"], pdf, dx)
+        pdf = dx = None
+        try:
+            pdf = resume_pdf(ver["content"], Path(td) / "r.pdf")
+        except ExportUnavailable as e:
+            problems.append({"label": "PDF export", "ok": False, "detail": str(e)})
+        try:
+            dx = resume_docx(ver["content"], Path(td) / "r.docx")
+        except ExportUnavailable as e:
+            problems.append({"label": "Word (DOCX) export", "ok": False, "detail": str(e)})
+        try:
+            res = presentation_check(ver["content"], pdf, dx)
+        except ExportUnavailable as e:  # e.g. pypdf missing for the page count
+            res = presentation_check(ver["content"], None, dx)
+            problems.append({"label": "Length", "ok": False, "detail": str(e)})
+        res["checks"] = problems + res["checks"]
+        return res

@@ -11,7 +11,7 @@ from flask import Flask, abort, g, request, session
 from .config import Config
 from .db import DB
 
-__version__ = "1.3.0"  # 1.1 page fit, 1.2 AI rewrites, 1.3 crash fixes + dark mode
+__version__ = "1.3.1"  # 1.1 page fit, 1.2 AI rewrites, 1.3 crash fixes + dark mode, 1.3.1 missing-package handling
 
 
 class RedactingFilter(logging.Filter):
@@ -36,6 +36,16 @@ def code_location(e: BaseException) -> str:
     pkg = os.path.dirname(os.path.abspath(__file__))
     frames = [f for f in traceback.extract_tb(e.__traceback__) if os.path.abspath(f.filename).startswith(pkg + os.sep)]
     return f"{os.path.basename(frames[-1].filename)}, line {frames[-1].lineno}" if frames else ""
+
+
+# import name -> pip package, for the packages in requirements.txt that the app needs at runtime
+REQUIRED_PACKAGES = {"docx": "python-docx", "pypdf": "pypdf", "pdfplumber": "pdfplumber", "reportlab": "reportlab",
+                     "requests": "requests", "bs4": "beautifulsoup4"}
+
+
+def missing_packages() -> list[str]:
+    import importlib.util
+    return [pkg for mod, pkg in REQUIRED_PACKAGES.items() if importlib.util.find_spec(mod) is None]
 
 
 def configure_logging() -> None:
@@ -89,6 +99,11 @@ def create_app(config: Config | None = None) -> Flask:
 
     app.jinja_env.globals["csrf_token"] = csrf_token
     app.jinja_env.globals["app_version"] = __version__
+    missing = missing_packages()
+    app.jinja_env.globals["missing_packages"] = missing
+    if missing:
+        logging.getLogger("applydesk").warning("Missing Python packages: %s. Run: python -m pip install -r requirements.txt",
+                                               ", ".join(missing))
 
     @app.before_request
     def _csrf():

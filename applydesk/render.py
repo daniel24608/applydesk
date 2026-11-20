@@ -44,6 +44,21 @@ def bullet_on(e: dict, b: dict) -> bool:
     return entry_on(e) and b["include"]
 
 
+INSTALL_HINT = "Stop ApplyDesk (Ctrl+C) and run: python -m pip install -r requirements.txt"
+_PACKAGE_OF = {"reportlab": "reportlab", "docx": "python-docx", "pypdf": "pypdf"}
+
+
+class ExportUnavailable(RuntimeError):
+    """A library needed to build a file isn't installed. The message says which and how to fix it."""
+
+
+def _need(module: str, purpose: str) -> None:
+    import importlib.util
+    if importlib.util.find_spec(module) is None:
+        raise ExportUnavailable(f"{purpose} needs the '{_PACKAGE_OF.get(module, module)}' Python package, "
+                                f"which isn't installed. {INSTALL_HINT}")
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -125,6 +140,7 @@ def _normalize_docx(path: Path) -> None:
 
 
 def _docx_base(title: str, lay: dict | None = None):
+    _need("docx", "Word (DOCX) export")
     import docx
     from datetime import datetime
     from docx.shared import Inches, Pt
@@ -269,6 +285,7 @@ def _esc(t: str) -> str:
 
 
 def resume_pdf(content: dict, path: Path) -> Path:
+    _need("reportlab", "PDF export")
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
@@ -316,6 +333,7 @@ def resume_pdf(content: dict, path: Path) -> Path:
 
 
 def text_pdf(title: str, paragraphs: list[str], path: Path) -> Path:
+    _need("reportlab", "PDF export")
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
@@ -377,6 +395,7 @@ def extraction_check(path: Path, expected_lines: list[str]) -> dict:
 
 
 def pdf_pages(path: Path) -> int:
+    _need("pypdf", "Counting PDF pages")
     from pypdf import PdfReader
     return len(PdfReader(str(path)).pages)
 

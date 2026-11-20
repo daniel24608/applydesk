@@ -755,6 +755,9 @@ def app_file(aid, which):
         m, src = K.current_packet(d, cfg(), aid), K.app_dir(cfg(), aid) / "preview"
     for a in m["attachments"]:
         if a["kind"] == which:
+            if a.get("error"):
+                flash(a["error"], "error")
+                return redirect(url_for("main.application", aid=aid) + "#destination")
             return send_file(src / a["name"], as_attachment=True, download_name=a["name"])
     abort(404)
 

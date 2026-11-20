@@ -207,7 +207,7 @@ def test_paste_flow_over_http_and_no_text_in_logs(cfg, caplog, tmp_path):
     aid = int(c.post(f"/jobs/{jid}/apply").headers["Location"].split("/")[-1].split("#")[0])
     page = c.get(f"/applications/{aid}").data.decode()
     assert "AI rewrites" in page and "Copy prompt" in page and "Check reply" in page
-    assert 'href="#ai"' in page and "ApplyDesk 1.3.0" in page  # reachable from the top menu; version visible
+    assert 'href="#ai"' in page and "ApplyDesk 1.3.1" in page  # reachable from the top menu; version visible
     good = "Presented monthly category findings to store managers"
     page = c.post(f"/applications/{aid}/ai", data={"action": "paste", "reply": reply({"bullet_id": PRESENT, "text": good})},
                   follow_redirects=True).data.decode()
@@ -278,3 +278,27 @@ def test_dark_mode_toggle_and_theme_tokens(cfg):
     assert 'id="theme-toggle"' in page and "applydesk-theme" in page
     css = (ROOT / "applydesk" / "static" / "style.css").read_text()
     assert ':root[data-theme="dark"]' in css and '(prefers-color-scheme: dark)' in css and ':root:not([data-theme="light"])' in css
+
+
+def test_missing_reportlab_degrades_cleanly(db, cfg, ready, monkeypatch):
+    """Regression: without reportlab installed, regenerating the resume crashed the page (ModuleNotFoundError)."""
+    import importlib.util
+    from applydesk import create_app
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "reportlab" else real(name, *a))
+    app_id = W.create_application(db, cfg, ready["job_id"])
+    v = current_version(db, app_id)
+    assert v, "tailoring must not be lost when page fitting can't run"
+    fit = [c for c in v["changes"] if c["type"] == "fit_error"]
+    assert fit and "reportlab" in fit[0]["reason"]
+    c = create_app(cfg).test_client()
+    page = c.get(f"/applications/{app_id}").data.decode()
+    assert "Missing Python package: reportlab" in page and "pip install -r requirements.txt" in page
+    assert "Attachment files can be created" in page
+    resolve_application(db, cfg, app_id)
+    with pytest.raises(K.ApprovalError, match="Attachment files"):
+        K.approve(db, cfg, app_id, K.current_packet(db, cfg, app_id)["hash"])
+    # Word format still works without reportlab and can be approved.
+    W.set_destination(db, app_id, "url", "https://careers.example.com/northwind/senior-data-analyst", resume_format="docx")
+    K.approve(db, cfg, app_id, K.current_packet(db, cfg, app_id)["hash"])
+    assert K.approval_state(db, cfg, app_id)["valid"]

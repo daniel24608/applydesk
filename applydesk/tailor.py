@@ -331,8 +331,9 @@ def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated",
             changes.extend(fit_changes)
         except Exception as e:  # never lose the tailored resume over page fitting
             changes.append({"type": "fit_error", "before": "", "after": "",
-                            "reason": f"Couldn't fit to {target} page(s) ({e.__class__.__name__}). "
-                                      "The resume was kept as is; check its length before submitting."})
+                            "reason": f"Couldn't fit to {target} page(s) ("
+                                      + (str(e) if e.__class__.__name__ == "ExportUnavailable" else e.__class__.__name__)
+                                      + "). The resume was kept as is; check its length before submitting."})
     vid = save_version(db, app_id, content, changes, origin)
     generate_questions(db, app_id, content)
     return vid
