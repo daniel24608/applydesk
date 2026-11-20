@@ -29,7 +29,7 @@ Then open **Profile** and confirm the parsed facts. Open **Jobs → Senior Data 
 **Run the verification suite:**
 
 ```bash
-python -m pytest -q          # 99 tests, all fictional data, no network (LaTeX tests skip without a TeX engine)
+python -m pytest -q          # 105 tests, all fictional data, no network (LaTeX tests skip without a TeX engine)
 ```
 
 Optional integrations are configured by copying `.env.example` to `.env`, which is git-ignored.
@@ -80,17 +80,35 @@ These entries and wordings are confirmed on import, because you wrote the file a
 - no filler or first person.
 
 It returns a plan with each bullet's sources and a page-wide rank. Code then checks every bullet against the master wording it cites. A bullet is refused and reverts to your wording if it:
-- adds a number, tool or skill that isn't in its sources;
-- uses a retired number;
+- adds a tool or skill that isn't in its sources (accurate mirroring is allowed: a FastAPI service is a REST API, a pipeline is a data pipeline);
+- changes a figure your master states (70% → 85%), or uses a number from a RETIRED / don't-use comment;
 - claims leadership the sources don't state;
 - drops team attribution;
 - uses an avoid-listed word.
 
-Titles, organizations and dates never change, except to heading variants your master lists. Skills and coursework can only be reordered or trimmed from the master.
+**Estimated numbers.** Claude may quantify impact with the biggest figure you could defend in an interview, or derive one from stated figures (300+/day → 6,000+/month). Every number that isn't in your master is kept but marked **"estimated: be ready to defend"** in the editor and listed in the checklist, so nothing goes out unseen.
+
+**Job titles and headline.** Organizations and dates never change. A job title changes only to a heading variant your master lists. Claude may suggest a better-matching title (e.g. "Software Engineer Intern" for a SWE posting), and it's applied only if you click **Use this title**. If no entry title contains the posting's title, a one-line headline under your name carries it (e.g. `Software Engineer | Python · C++ · SQL`), because recruiters and ATS search by title. Skills and coursework can only be reordered or trimmed from the master. A project title can be reworded if it keeps the project's name.
+
+**ATS & recruiter checklist.** Each version is scored against these rules:
+- one page, filled;
+- the ATS reads every line in order (the plain text it extracts is shown);
+- standard headings, and contact details with location;
+- the posting's exact title on the page;
+- required skills you have are on the page, and the top posting skills appear 2–3 times (everyday tools like Git and Linux only need to be in Skills);
+- acronyms written both ways (an Amazon Web Services (AWS) skill is expanded automatically);
+- bullets with numbers and strong, varied verbs;
+- 2–3 bullets per entry (4 for the top role);
+- clean line endings;
+- short coursework;
+- every claim traced to your master;
+- the upload file name.
+
+Downloads are named `First_Last_Role_Year.pdf`, and the PDF's title, subject and keywords metadata name the role.
 
 **Fitting.** The resume is compiled with **your preamble** (pdflatex, tectonic, xelatex or lualatex; set `APPLYDESK_LATEX_CMD` to choose). The lowest-ranked bullets are left out until it fits the page target (`APPLYDESK_PAGE_TARGET`, default 1). A project left with a single bullet is dropped rather than shown thin.
 
-**Polish.** The compiled PDF is measured. A project heading that runs past the margin is shortened. Bullets whose last line is nearly empty, or that run to three lines, get one more Claude pass that rewrites only those bullets, under the same checks. The review screen shows:
+**Polish.** The compiled PDF is measured. A project heading that runs past the margin is shortened. Bullets that end mid-line (leaving white space) or run to three lines get one more Claude pass that rewrites only those bullets, under the same checks. The review screen shows:
 - pages and how full the page is;
 - keyword coverage: terms used, terms your master supports but the resume doesn't use, and terms you can't claim (never added);
 - Claude's angle and notes, and every refused suggestion.

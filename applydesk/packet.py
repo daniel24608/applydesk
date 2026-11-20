@@ -43,7 +43,8 @@ def build_packet(db: DB, cfg, app_id: int, out_dir: Path) -> dict:
     attachments = []
     fmt = app["resume_format"] if app["resume_format"] in ("pdf", "docx") else "pdf"
     if ver:
-        rp = out_dir / f"{base}_Resume.{fmt}"
+        from .textailor import resume_filename  # First_Last_Role_Year: what recruiters download and ATS indexes
+        rp = out_dir / resume_filename(prof.get("full_name") or "Candidate", job["title"] or "Resume", fmt)
         (resume_pdf if fmt == "pdf" else resume_docx)(ver["content"], rp)
         attachments.append({"name": rp.name, "kind": "resume", "sha256": sha256_file(rp), "size": rp.stat().st_size})
     cl = current_cover_letter(db, app_id)

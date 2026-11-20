@@ -456,7 +456,7 @@ def _ai_ctx(d, aid: int) -> dict:
     return {"pending": AI.pending(d, aid), "claude_code": AI.claude_code_status(cfg()), "prompt": prompt, "prompt_error": prompt_error}
 
 
-def _tex_ctx(d, aid: int, ver, parsed) -> dict:
+def _tex_ctx(d, aid: int, ver, parsed, job=None) -> dict:
     """Context for the tailored-PDF card: AI tailoring, polish, keyword coverage and render status."""
     master = P.current_master(d)
     tex = TX.master_tex(master)
@@ -471,6 +471,7 @@ def _tex_ctx(d, aid: int, ver, parsed) -> dict:
             out["polish_prompt"] = TX.polish_prompt(ver["content"], tex)
     if ver:
         out["keywords"] = TX.keyword_report(ver["content"], parsed, tex)
+        out["ready"] = TX.readiness(ver["content"], job or {}, parsed, tex)
     return out
 
 
@@ -501,7 +502,7 @@ def _app_ctx(aid: int) -> dict:
         "events": d.all("SELECT * FROM events WHERE application_id = ? ORDER BY id DESC", aid),
         "messages": _messages(d, aid),
         "facts": fact_rows, "llm_on": bool(cfg().anthropic_api_key), "ai": _ai_ctx(d, aid), "statuses": W.TRACKING_STATUSES,
-        "tx": _tex_ctx(d, aid, ver, parsed),
+        "tx": _tex_ctx(d, aid, ver, parsed, job),
         "cl_numbers": D.cover_letter_numbers_check(d, D.current_cover_letter(d, aid)["text"]) if D.current_cover_letter(d, aid) else [],
     }
 
@@ -548,13 +549,11 @@ def app_resume_pdf(aid):
     from .render import resume_pdf
     d = db()
     ver = current_version(d, aid) or abort(404)
-    job = d.one("SELECT j.company FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", aid) or {}
+    job = d.one("SELECT j.title FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", aid) or {}
     out = K.app_dir(cfg(), aid) / "preview-pdf"
     out.mkdir(parents=True, exist_ok=True)
     p = resume_pdf(ver["content"], out / f"resume-v{ver['version']}.pdf")
-    name = "".join(ch for ch in (ver["content"].get("contact", {}).get("name") or "Resume") if ch.isalnum() or ch in " -_").strip()
-    company = "".join(ch for ch in (job.get("company") or "") if ch.isalnum() or ch in " -_").strip()
-    download = f"{name.replace(' ', '_')}_Resume{('_' + company.replace(' ', '_')) if company else ''}.pdf"
+    download = TX.resume_filename(ver["content"].get("contact", {}).get("name") or "", job.get("title") or "")
     r = send_file(p, mimetype="application/pdf", as_attachment=request.args.get("dl") == "1", download_name=download,
                   max_age=0)
     r.headers["Cache-Control"] = "no-store"
@@ -625,6 +624,11 @@ def app_tailor(aid):
                 flash("Polished the flagged bullets and refitted the page as a new version.", "ok")
             else:
                 flash("No polished wording passed the checks; nothing changed.", "warn")
+        elif action == "apply_title":
+            vid = TX.apply_title_suggestion(d, cfg(), aid, int(request.form.get("idx", "-1")))
+            if vid:
+                W.invalidate(d, aid, "Job title changed.")
+                flash("Title changed on this resume only (your master is unchanged) and the page refitted.", "ok")
         elif action == "rebuild":
             W.retailor(d, cfg(), aid)
             flash("Rebuilt without AI from your master's primary bullets, ranked by relevance to this posting.", "ok")

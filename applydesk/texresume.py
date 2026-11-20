@@ -631,7 +631,15 @@ def _entry_tex(e: dict) -> str:
 def content_to_tex(content: dict) -> str:
     """Full LaTeX source for a tailored resume version (master preamble + header + tailored body)."""
     t = content["tex"]
-    out = [t["preamble"].rstrip(), "", r"\begin{document}", "", t["header"].rstrip(), ""]
+    preamble = t["preamble"].rstrip()
+    meta = content.get("meta") or {}
+    if re.search(r"\\usepackage(\[[^\]]*\])?\{[^}]*hyperref", strip_comments(preamble)) and meta.get("job_title"):
+        name = (content.get("contact") or {}).get("name") or ""
+        def m(x):
+            return escape_tex(x).replace(",", "{,}")
+        preamble += ("\n\\hypersetup{pdftitle={" + m(f"{name} - {meta['job_title']} Resume") + "}, pdfauthor={" + m(name)
+                     + "}, pdfsubject={" + m(meta["job_title"]) + "}, pdfkeywords={" + m(", ".join(meta.get("keywords") or [])) + "}}")
+    out = [preamble, "", r"\begin{document}", "", header_with_headline(t["header"], content.get("headline")).rstrip(), ""]
     for s in content.get("sections", []):
         st = s.get("tex") or {}
         body = []
@@ -673,6 +681,18 @@ def content_to_tex(content: dict) -> str:
         out.append("")
     out.append(r"\end{document}")
     return "\n".join(out) + "\n"
+
+
+def header_with_headline(header: str, headline: str | None) -> str:
+    """Add one centered line under the contact details (inside the header's center block)."""
+    if not headline:
+        return header
+    line = "{\\small\\textbf{" + escape_tex(headline) + "}}"
+    m = re.search(r"\\end\{center\}", header)
+    if not m:
+        return header.rstrip() + "\n\\begin{center}" + line + "\\end{center}\n"
+    before = re.sub(r"(\\\\\s*(\[[^\]]*\])?\s*)+$", "", header[:m.start()].rstrip())
+    return before + " \\\\[2pt]\n  " + line + "\n" + header[m.start():]
 
 
 # ---------------------------------------------------------------------------
@@ -970,7 +990,7 @@ def pdf_measure(pdf_path: Path) -> dict:
 def expected_lines(content: dict) -> list[str]:
     """Lines as the template lays them out, for the reading-order extraction check."""
     c = content.get("contact", {})
-    lines = [c.get("name", "")] + [x for x in (c.get("email"),) if x]
+    lines = [c.get("name", "")] + [x for x in (c.get("email"), content.get("headline")) if x]
     for s in content.get("sections", []):
         body = []
         for e in s.get("entries", []) or []:

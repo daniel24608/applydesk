@@ -66,13 +66,20 @@ def test_checks_reject_ungrounded_rewrites(db, app_id):
         {"bullet_id": POS, "text": "Led analysis of point-of-sale data in Excel and SQL to find slow-moving inventory across 40 stores"},
         {"bullet_id": PRESENT, "text": "Presented monthly category performance findings to store managers, creating synergy"},
     ), "paste")
-    assert res == {"total": 4, "ok": 0, "discarded": 4}
-    p = {k: " ".join(r["problems"]) for k, r in by_key(db, app_id).items()}
-    assert "67" in p[RECON]
+    assert res == {"total": 4, "ok": 1, "discarded": 3}
+    rows = by_key(db, app_id)
+    p = {k: " ".join(r["problems"]) for k, r in rows.items()}
+    # 6 -> 2 days is a 67% cut: a derived estimate is allowed, and flagged for you to defend
+    assert not p[RECON] and "Estimated number(s)" in rows[RECON]["rationale"] and "67" in rows[RECON]["rationale"]
     assert "power bi" in p[DASH].lower()
     assert "leadership" in p[POS] and "led" in p[POS]
     assert "synergy" in p[PRESENT]
-    assert not AI.accept(db, app_id, [r["id"] for r in AI.pending(db, app_id)])  # nothing failing can be applied
+    failing = [r["id"] for r in AI.pending(db, app_id) if r["problems"]]
+    assert not AI.accept(db, app_id, failing)  # nothing failing can be applied
+    # Changing a figure the facts state is still refused.
+    res = AI.ingest_reply(db, app_id, reply(
+        {"bullet_id": RECON, "text": "Automated invoice reconciliation with Python and Postgres, cutting monthly close from 6 days to 1 days"}), "paste")
+    assert res["discarded"] == 1 and "changes a number" in " ".join(by_key(db, app_id)[RECON]["problems"])
 
 
 def test_team_attribution_kept():

@@ -142,7 +142,7 @@ def test_validate_plan_reverts_ungrounded_wording():
     led = by[bike["id"]]["bullets"][0]
     assert led["reverted"] and any("leadership" in p for p in led["problems"])
     assert by[queue["id"]]["heading"]["title"] == "Message Queue Simulator in C++"
-    assert by[bike["id"]]["heading"] is None  # not one of the listed options
+    assert by[bike["id"]]["heading"] is None  # a free-form project title must keep the project's name
     assert plan["skills"][0]["items"] == ["Python", "C++", "SQL"]  # Rust isn't in the master
     assert plan["coursework"] == ["Operating Systems", "Database Systems"]
     assert {r["where"] for r in plan["rejected"]} >= {"Skills", "Bike Share Analytics"}
@@ -279,6 +279,11 @@ def test_fit_trims_to_one_page_and_compile_is_deterministic(tmp_path):
                                  "text": f"Documented design decision {i} for {e['title']} in a written review shared with classmates and instructors"})
     plan = TX.heuristic_plan(m, {"terms": {}, "essential": [], "preferred": [], "responsibilities": []})
     content, _ = TX.plan_to_content(m, plan, m["contact"], [], None)
+    for s_ in content["sections"]:  # lift the per-entry caps so the padded resume needs two pages
+        for e in s_.get("entries") or []:
+            for b in e["bullets"]:
+                if b.pop("capped", False):
+                    b["include"] = True
     out, changes = TX.fit_tex(content, 1)
     assert out["page_fit"]["start_pages"] >= 2 and out["page_fit"]["pages"] == 1 and out["page_fit"]["ok"]
     assert out["page_fit"]["fill"] > 0.7 and any(c_["type"] == "fit_cut" for c_ in changes)
@@ -305,3 +310,105 @@ def test_approximate_preview_without_latex(tmp_path):
         assert "Example Logistics Inc." in extract_text(p)
     finally:
         TR.configure(None, None)
+
+
+# ---------------------------------------------------------------------------
+# ATS rules from the resume-advice review: title, acronyms, frequency, file name, estimates
+# ---------------------------------------------------------------------------
+
+def test_core_title_and_file_name():
+    assert TX.core_title("Software Engineer, New Grad (2027)") == "Software Engineer"
+    assert TX.core_title("Machine Learning Engineer - Inference") == "Machine Learning Engineer"
+    assert TX.core_title("Software Engineer Intern") == "Software Engineer Intern"
+    assert TX.resume_filename("Robin Example", "Backend Software Engineer, New Grad", "pdf", 2026) == \
+        "Robin_Example_Backend_Software_Engineer_2026.pdf"
+
+
+def test_estimated_numbers_allowed_but_flagged_and_changed_numbers_refused():
+    m = model()
+    job, queue = entry(m, "Example Logistics"), entry(m, "Queue Simulator")
+    raw = json.loads(ai_reply())
+    raw["entries"][1]["bullets"][1]["text"] = "Wrote **85 unit tests** covering **12 ledger edge cases** for the ledger service"
+    raw["entries"][2]["bullets"][0]["text"] = "Reached **2.4M messages/sec** by replacing a mutex queue with a lock-free ring buffer in **C++17**"
+    raw["title_suggestions"] = [{"id": job["id"], "title": "Backend Software Engineer Intern", "why": "matches the posting"}]
+    raw["headline"] = "Backend Software Engineer | Python · C++ · Rust"
+    plan = TX.validate_plan(m, raw, [], "Backend Software Engineer, New Grad")
+    by = {pe["id"]: pe for pe in plan["entries"]}
+    est = by[job["id"]]["bullets"][1]
+    assert not est.get("reverted") and est["estimated"] == ["12"]  # new number kept, marked for you to defend
+    changed = by[queue["id"]]["bullets"][0]
+    assert changed["reverted"] and any("1.2M became 2.4M" in p for p in changed["problems"])
+    assert plan["title_suggestions"][0]["title"] == "Backend Software Engineer Intern"
+    assert "headline" not in plan  # Rust isn't in the master
+    assert any(r["where"] == "Headline" for r in plan["rejected"])
+
+
+@needs_latex
+def test_headline_acronyms_readiness_and_title_suggestion(cfg):
+    app, c, aid = start(cfg)
+    with app.app_context():
+        ver = current_version(app.get_db(), aid)
+    content = ver["content"]
+    # The posting's title isn't in any entry title, so a headline under the name carries it.
+    assert content["headline"].startswith("Backend Software Engineer | ")
+    tex = TR.content_to_tex(content)
+    assert "Backend Software Engineer $|$" in tex and "\\hypersetup{pdftitle=" in tex
+    page = c.get(f"/applications/{aid}").data.decode()
+    assert "ATS &amp; recruiter checklist" in page and "Posting&#39;s exact job title on the page" in page
+    assert "What an ATS reads from this PDF" in page and "Robin_Example_Backend_Software_Engineer_" in page
+    dl = c.get(f"/applications/{aid}/resume.pdf?dl=1").headers["Content-Disposition"]
+    assert "Robin_Example_Backend_Software_Engineer_" in dl
+    # A title suggestion from Claude is applied only when you click it.
+    raw = json.loads(ai_reply())
+    job = entry(model(), "Example Logistics")
+    raw["title_suggestions"] = [{"id": job["id"], "title": "Backend Software Engineer Intern", "why": "matches the posting"}]
+    c.post(f"/applications/{aid}/tailor", data={"action": "paste", "reply": json.dumps(raw)})
+    with app.app_context():
+        content = current_version(app.get_db(), aid)["content"]
+    exp = next(s for s in content["sections"] if s["heading"] == "Experience")["entries"][0]
+    assert exp["title"] == "Software Engineer Intern" and content["ai"]["title_suggestions"]
+    assert content["headline"].startswith("Backend Software Engineer")  # until you apply the title suggestion
+    r = c.post(f"/applications/{aid}/tailor", data={"action": "apply_title", "idx": "0"}, follow_redirects=True)
+    assert "Title changed on this resume only" in r.data.decode()
+    with app.app_context():
+        v = current_version(app.get_db(), aid)
+    exp = next(s for s in v["content"]["sections"] if s["heading"] == "Experience")["entries"][0]
+    assert exp["title"] == "Backend Software Engineer Intern" and v["origin"] == "title change"
+    assert not v["content"].get("headline")  # the entry title now carries the posting's title
+    assert "Backend Software Engineer Intern" in TR.content_to_tex(v["content"])
+
+
+def test_acronym_pairs_and_skill_expansion():
+    posting = "Deploy services on Amazon Web Services and build machine learning (ML) features."
+    content = {"sections": [{"heading": "Technical Skills", "kind": "skills",
+                             "skills": [{"label": "Tools", "items": [{"text": "AWS", "fact_ids": []}, {"text": "Docker", "fact_ids": []}]}]}],
+               "contact": {}}
+    ch = TX.expand_skill_acronyms(content, posting)
+    assert content["sections"][0]["skills"][0]["items"][0]["text"] == "Amazon Web Services (AWS)" and ch
+    pairs = TX.acronym_pairs(posting, "Built ML models; Amazon Web Services (AWS)")
+    assert {p["acronym"]: p["ok"] for p in pairs} == {"AWS": True, "ML": False}
+
+
+def test_no_false_positives_on_reordered_figures_and_versioned_stack():
+    src = ["Cut backdoor attack success rate from 93% to 10% and restored clean accuracy from 52% to 95% by applying pruning"]
+    assert TX.changed_numbers("Restored clean accuracy from 52% to 95% and cut attack success from 93% to 10%", src) == []
+    assert TX.grounding("Raised throughput with a custom C++ benchmark", ["Raised throughput with a custom benchmark"],
+                        "Limit Order Book C++17, Multithreading", []) == []
+    assert not TX.headline_problems("Queue Engineer | Python · C++", model(), "Queue Engineer")
+
+
+def test_implied_terms_allow_accurate_mirroring():
+    src = ["Cut entry time by owning a Python extraction pipeline from PyTorch training to a production FastAPI service"]
+    assert TX.grounding("Built a Python data pipeline and REST API for machine learning inference", src, "", []) == []
+    assert TX.grounding("Built a Kubernetes data pipeline", src, "", [])  # still refuses tools the sources don't show
+
+
+def test_everyday_tools_are_skills_only():
+    content = {"contact": {}, "sections": [
+        {"heading": "Technical Skills", "kind": "skills", "skills": [{"label": "Tools", "items": [
+            {"text": "Git", "fact_ids": []}, {"text": "Linux", "fact_ids": []}, {"text": "Docker", "fact_ids": []}]}]}]}
+    parsed = {"terms": {"git": "Git", "linux": "Linux", "docker": "Docker"}, "essential_terms": ["git", "linux", "docker"]}
+    kr = TX.keyword_report(content, parsed, None)
+    assert kr["covered"] == 3  # listed in Skills, so they count as covered
+    assert [t["canon"] for t in kr["top_terms"]] == ["docker"]  # but only Docker needs to show up in a bullet too
+    assert "Git, Linux, Bash, Jira" in TX.RULES

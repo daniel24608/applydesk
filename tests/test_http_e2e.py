@@ -63,7 +63,7 @@ def test_manual_path_end_to_end(cfg, caplog):
     page = c.get(f"/applications/{aid}/approve").data.decode()
     assert "Can't approve yet" not in page, page[:3000]
     h = re.search(r'name="hash" value="([0-9a-f]{64})"', page).group(1)
-    assert "Northwind Parcel" in page and "_Resume.pdf" in page and SECRET_ANSWER in page
+    assert "Northwind Parcel" in page and "_Senior_Data_Analyst_" in page and SECRET_ANSWER in page
     r = c.post(f"/applications/{aid}/approve", data={"hash": h})  # missing confirmation tick
     assert "Tick the confirmation box" in c.get(f"/applications/{aid}/approve").data.decode()
     c.post(f"/applications/{aid}/approve", data={"hash": h, "confirm_reviewed": "1"})
@@ -71,7 +71,7 @@ def test_manual_path_end_to_end(cfg, caplog):
     assert "Approved packet" in page and "Open official application" in page
     # 8. Export the approved packet
     z = zipfile.ZipFile(io.BytesIO(c.get(f"/applications/{aid}/packet.zip").data))
-    assert any(n.endswith("_Resume.pdf") for n in z.namelist()) and "manifest.json" in z.namelist()
+    assert any(re.search(r"_Senior_Data_Analyst_\d{4}\.pdf$", n) for n in z.namelist()) and "manifest.json" in z.namelist()
     assert '"status": "APPROVED"' in z.read("manifest.json").decode()
     # 9. Submit manually → not submitted until confirmed
     c.post(f"/applications/{aid}/submit", data={"method": "manual"})

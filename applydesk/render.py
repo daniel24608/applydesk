@@ -72,7 +72,7 @@ def entry_header(e: dict) -> tuple[str, str]:
 
 def resume_lines(content: dict) -> list[str]:
     c = content.get("contact", {})
-    lines = [c.get("name", "").strip(), contact_line(c)]
+    lines = [c.get("name", "").strip(), contact_line(c), content.get("headline") or ""]
     for s in content.get("sections", []):
         body = []
         if s.get("text"):
