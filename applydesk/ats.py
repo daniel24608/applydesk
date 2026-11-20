@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .db import DB, jdump, jload, now
 from .profile import confirmed_facts
-from .render import resume_docx, resume_lines
+from .render import bullet_on, resume_docx, resume_lines
 from .resume_parser import ALL_ACCEPTED, STANDARD_HEADINGS
 from .tailor import BROAD_CANONS, current_version, iter_bullets, save_version
 from .textutil import LEXICON, VARIANT_TO_CANON, find_terms, norm
@@ -132,7 +132,7 @@ def accurate_revisions(db: DB, content: dict, flags: list[dict], parsed: dict) -
                 # 1) a bullet already states this using a synonym → use employer's word
                 import re
                 for si, ei, bi, s, e, b in iter_bullets(content):
-                    if not b["include"]:
+                    if not bullet_on(e, b):
                         continue
                     have = find_terms(b["text"], strict=False)
                     if canon in have and norm(have[canon]) != norm(kw):

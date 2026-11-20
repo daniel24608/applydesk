@@ -66,9 +66,17 @@ Optional integrations are configured by copying `.env.example` to `.env`, which 
 | Concision | Removes filler ("successfully", "in order to", "utilized"). Flags avoid-listed words, clichés, excess length and repeated opening verbs. Keeps technical terms. |
 | Responsibility | Keeps and promotes bullets that show leading, owning, mentoring or coordinating. **Official titles are never changed.** |
 | Competencies | Tags evidence for analytical thinking, communication, leadership, teamwork and initiative, and reports gaps for your review. |
-| Presentation | Keeps your essential sections. Uses consistent margins, spacing, bullets, headings and dates, verifies that exported PDF/DOCX text **extracts in reading order**, and checks length. |
+| Presentation | Keeps your essential sections. Uses consistent margins, spacing, bullets, headings and dates, verifies that exported PDF/DOCX text **extracts in reading order**, and **fits the page count of your master resume** (see below). |
 
 Every bullet, skill and summary **links to the confirmed fact** it came from, and you can hover to see the fact. Facts that aren't confirmed are left out and listed. If you edit a bullet and add a number that isn't in the linked fact, it's flagged, and you can save the edit as a new fact to confirm.
+
+**Page length.** The tailored PDF is fitted to your master resume's page count (read from the PDF, or from Word's saved page count for a DOCX; 2 pages if it can't be read). Fitting never rewrites anything. It only leaves content out, in this order:
+
+1. Bullets with no overlap with the posting's requirements, project and activity bullets before work experience.
+2. If that isn't enough, a compact layout (0.6 in sides, 0.55 in top/bottom, tighter spacing). Body text stays 10.5 pt and margins never go below 0.5 in.
+3. Then the least relevant remaining bullets. A project or activity entry is left out entirely only once it's down to one bullet.
+
+Education is never cut, each job keeps at least one bullet, and every section keeps at least one entry. Each cut is listed under *Changes*. Re-check a bullet, or *include entry*, to restore it; anything you re-check is never cut by a later fit. *Fit to page limit* (with an optional page number) saves your edits and fits again from scratch. If the target can't be met within these rules, the review screen says so and nothing more is forced.
 
 When you answer a focused question, your answer becomes a **pending revised fact**. You edit the wording until it's exactly true and confirm it. Only then is it applied to the resume.
 
@@ -157,6 +165,7 @@ A keyword with no confirmed evidence is **never added**. It stays as a remaining
   - Two-column PDFs get a warning. Upload a single-column version if you can.
   - If a PDF won't import, ApplyDesk says whether the file has no text (scanned) or the PDF libraries failed, and it never changes your profile. Run `python scripts/diagnose_pdf.py your_resume.pdf` to see your Python and library versions and what each PDF reader extracts.
 - Fit scores and the manual ATS estimate are heuristics to help you prioritize. They aren't predictions of hiring outcomes.
+- Page fitting measures the exported PDF, which uses a sans-serif font (Liberation Sans/Arial/Helvetica), not your master's font. A LaTeX master and the tailored export can paginate a little differently, and the DOCX export may differ from the PDF by a few lines.
 - There's no automated form filling on employer portals. That's deliberate: you stay in the employer's normal flow.
 
 ## Project layout
@@ -167,6 +176,7 @@ applydesk/
   jd.py, jobs.py    posting analysis, import (paste/URL/feeds), dedupe
   fit.py            fit assessment (separate from ATS)
   rubric.py, tailor.py  rubric checks, tailoring, fact links, questions
+  pagefit.py        fit the tailored resume to the master's page count (cuts only, undoable)
   ats.py            manual assessment + benchmark integration
   drafting.py, llm.py   screening answers, cover letters, optional LLM
   render.py         PDF/DOCX/TXT export, extraction and presentation checks

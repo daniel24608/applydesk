@@ -39,6 +39,10 @@ class TailorError(Exception):
 # Content helpers
 # ---------------------------------------------------------------------------
 
+from .pagefit import fit_to_pages, master_page_target, undo_fit  # noqa: E402
+from .render import bullet_on, entry_on  # noqa: E402  (render does not import tailor)
+
+
 def iter_bullets(content: dict):
     for si, s in enumerate(content.get("sections", [])):
         for ei, e in enumerate(s.get("entries", []) or []):
@@ -147,7 +151,7 @@ def build_contact(db: DB, master: dict) -> dict:
             "links": p.get("links_list") or mc.get("links", [])}
 
 
-def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated") -> int:
+def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated", fit_pages: bool = True) -> int:
     app = db.one("SELECT * FROM applications WHERE id = ?", app_id)
     job = db.one("SELECT * FROM jobs WHERE id = ?", app["job_id"])
     parsed = jload(job["parsed"], {})
@@ -320,9 +324,31 @@ def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated")
             changes.append({"type": "section_empty", "before": sec["heading"], "after": "",
                             "reason": "Section left out because none of its items are confirmed yet."})
     content["excluded_unconfirmed"] = excluded_unconfirmed
+    if fit_pages:
+        target, source = master_page_target(master)
+        content, fit_changes = fit_to_pages(content, target, source)
+        changes.extend(fit_changes)
     vid = save_version(db, app_id, content, changes, origin)
     generate_questions(db, app_id, content)
     return vid
+
+
+def refit_version(db: DB, app_id: int, target: int | None = None) -> int | None:
+    """Re-run page fitting on the current version (e.g. after edits). Items the user left out stay out.
+    Returns the new version id, or None if nothing changed."""
+    cur = current_version(db, app_id)
+    if not cur:
+        return None
+    if target is None:
+        prev = cur["content"].get("page_fit") or {}
+        target, source = (prev["target"], prev.get("source", "")) if prev.get("target") else master_page_target(current_master(db))
+    else:
+        source = "set by you"
+    base, kept = undo_fit(cur["content"], cur["changes"])
+    content, changes = fit_to_pages(base, int(target), source)
+    if content == cur["content"]:
+        return None
+    return save_version(db, app_id, content, kept + changes, "page fit")
 
 
 def save_version(db: DB, app_id: int, content: dict, changes: list[dict], origin: str) -> int:
@@ -346,7 +372,7 @@ def generate_questions(db: DB, app_id: int, content: dict, limit: int = 6) -> No
     number/outcome or a clearer personal contribution."""
     cands = []
     for si, ei, bi, s, e, b in iter_bullets(content):
-        if not b["include"] or s["kind"] not in ("experience", "projects", "leadership"):
+        if not bullet_on(e, b) or s["kind"] not in ("experience", "projects", "leadership"):
             continue
         codes = {n["code"] for n in b["notes"]}
         fid = b["fact_ids"][0] if b["fact_ids"] else None
@@ -403,10 +429,23 @@ def edit_version(db: DB, app_id: int, form: dict) -> int:
                 changes.append({"type": "user_include" if inc else "user_exclude", "before": b["text"], "after": "",
                                 "fact_ids": b["fact_ids"], "reason": "Changed by you."})
                 b["include"] = inc
+                b.pop("fit_cut", None)  # your choice now; a refit won't override it
+                b["keep"] = inc
             b["notes"] = check_bullet(b["text"], prefs["avoid_words"], s["kind"])
             b["competencies"] = competencies_of(b["text"])
             b["responsibility"] = is_responsibility(b["text"])
     for si, s in enumerate(content["sections"]):
+        for ei, e in enumerate(s.get("entries", []) or []):
+            k = f"e-{si}-{ei}"
+            if k + "-shown" in form:
+                inc = form.get(k + "-inc") in ("on", "1", "true", True)
+                if inc != entry_on(e):
+                    changes.append({"type": "user_include" if inc else "user_exclude", "where": f"{e['title']} — {e.get('org') or ''}",
+                                    "before": "" if inc else "Whole entry", "after": "Whole entry" if inc else "",
+                                    "reason": "Entry " + ("restored" if inc else "left out") + " by you."})
+                    e["include"] = inc
+                    e.pop("fit_cut", None)
+                    e["keep"] = inc
         if s.get("text") and f"summary-{si}" in form:
             new = re.sub(r"\s+", " ", form[f"summary-{si}"]).strip()
             if new != s["text"]["text"]:
@@ -435,9 +474,14 @@ def edit_version(db: DB, app_id: int, form: dict) -> int:
                     changes.append({"type": "user_edit", "before": ln["text"], "after": new, "fact_ids": ln["fact_ids"], "reason": "Edited by you."})
                     if new != ln["text"]:
                         ln["edited"] = True
+                    if inc != ln.get("include", True):
+                        ln.pop("fit_cut", None)
+                        ln["keep"] = inc
                     ln["text"], ln["include"] = new, inc
     if not changes:
         return cur["id"]
+    if content.get("page_fit") and any(c["type"] in ("user_include", "user_exclude", "user_edit") for c in changes):
+        content["page_fit"]["stale"] = True
     return save_version(db, app_id, content, cur["changes"] + changes, "edited")
 
 
@@ -501,7 +545,7 @@ def claims_report(db: DB, content: dict) -> dict:
                            "message": f"Number(s) {', '.join(nums)} not found in the linked fact. Add them to your profile as a confirmed fact, or edit the bullet."})
 
     for si, ei, bi, s, e, b in iter_bullets(content):
-        check(b["text"], b["fact_ids"], f"{e['title']} — {e['org']}", b["include"])
+        check(b["text"], b["fact_ids"], f"{e['title']} — {e['org']}", bullet_on(e, b))
     for s in content.get("sections", []):
         if s.get("text"):
             check(s["text"]["text"], s["text"]["fact_ids"], s["heading"])
@@ -516,8 +560,8 @@ def claims_report(db: DB, content: dict) -> dict:
 
 def rubric_report(db: DB, app_id: int, content: dict, parsed: dict, ats: dict | None, presentation: dict | None) -> list[dict]:
     """Summarize the six rubric criteria for the review screen."""
-    bullets = [b for *_, b in iter_bullets(content) if b["include"]]
-    exp_bullets = [b for si, ei, bi, s, e, b in iter_bullets(content) if b["include"] and s["kind"] in ("experience", "projects", "leadership")]
+    bullets = [b for si, ei, bi, s, e, b in iter_bullets(content) if bullet_on(e, b)]
+    exp_bullets = [b for si, ei, bi, s, e, b in iter_bullets(content) if bullet_on(e, b) and s["kind"] in ("experience", "projects", "leadership")]
     report = []
     # ATS
     if ats:

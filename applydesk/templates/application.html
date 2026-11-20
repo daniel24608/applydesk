@@ -33,6 +33,14 @@
       <div class="row"><h2 style="margin:0">Tailored resume — v{{ ver.version }}</h2><span class="small muted">({{ ver.origin }}, {{ ver.created_at|dt }})</span><span class="spacer"></span>
         <a class="btn secondary" href="{{ url_for('main.app_file', aid=app.id, which='resume') }}">Download {{ app.resume_format|upper }}</a></div>
       <p class="small muted">Every item links to the confirmed fact it came from (hover a fact number to see it). Edit wording freely — numbers that aren't in the linked fact are flagged. Saving creates a new version and clears any approval.</p>
+      {% set pf = ver.content.page_fit %}
+      {% if pf %}<div class="note {{ 'warn' if (not pf.ok or pf.stale) else 'info' }}">
+        Length: {{ pf.pages }} page(s), target {{ pf.target }} <span class="muted small">({{ pf.source }})</span>.
+        {% if pf.cuts %}{{ pf.cuts }} item(s) left out to fit, least relevant first — listed under “Changes”; re-check any to restore.{% endif %}
+        {% if pf.layout == 'compact' %}Compact layout (smaller margins and spacing, same text size).{% endif %}
+        {% if not pf.ok %}Couldn't reach the target without cutting education or a job's only bullet.{% endif %}
+        {% if pf.stale %}<strong>Edited since the last fit</strong> — use “Fit to page limit” to recheck.{% endif %}
+      </div>{% endif %}
       {% if claims and claims.issues %}{% for i in claims.issues %}<div class="note {{ 'flag' if i.severity == 'block' else 'warn' }}">⚠ {{ i.where }}: {{ i.message }}</div>{% endfor %}{% endif %}
       <form method="post" action="{{ url_for('main.app_resume', aid=app.id) }}" class="track-dirty">{{ csrf() }}
         {% for s in ver.content.sections %}{% set si = loop.index0 %}
@@ -43,7 +51,10 @@
           {% endif %}
           {% for e in s.entries or [] %}{% set ei = loop.index0 %}
             <div style="margin-top:8px"><strong>{{ e.title }}</strong>{% if e.org %}, {{ e.org }}{% endif %} <span class="muted small">{{ e.location or '' }} · {{ e.start_date }}{% if e.end_date %} – {{ e.end_date }}{% endif %}</span>
-              <span class="small muted">· official title preserved</span></div>
+              <span class="small muted">· official title preserved</span>
+              {% if s.kind in ('projects', 'leadership', 'experience') %}<input type="hidden" name="e-{{ si }}-{{ ei }}-shown" value="1">
+              <label class="small" style="display:inline;margin-left:8px"><input type="checkbox" name="e-{{ si }}-{{ ei }}-inc" {{ 'checked' if e.include is not defined or e.include }}> include entry</label>
+              {% if e.fit_cut and e.include == false %}<span class="badge warn">left out to fit page limit</span>{% endif %}{% endif %}</div>
             {% for n in e.notes or [] %}<div class="note warn">{{ n.message }}</div>{% endfor %}
             {% for b in e.bullets %}{% set key = 'b-%d-%d-%d'|format(si, ei, loop.index0) %}
               <div class="bullet-row {{ '' if b.include else 'excluded' }}">
@@ -52,6 +63,7 @@
                   <textarea class="bullet" name="{{ key }}-text">{{ b.text }}</textarea>
                   <div class="links">
                     {% for f in b.fact_ids %}<span class="fact-link" title="{{ facts[f].text if f in facts }}">fact #{{ f }}</span> <span class="badge {{ 'ok' if f in facts and facts[f].status == 'confirmed' else 'bad' }}">{{ facts[f].status if f in facts else 'missing' }}</span>{% endfor %}
+                    {% if b.fit_cut and not b.include %}<span class="badge warn">left out to fit page limit</span>{% endif %}
                     {% if b.added %}<span class="badge info">from profile</span>{% endif %}{% if b.edited %}<span class="badge warn">edited by you</span>{% endif %}
                     {% if b.responsibility %}<span class="badge">responsibility</span>{% endif %}
                     {% for c in b.competencies %}<span class="badge">{{ c }}</span>{% endfor %}
@@ -74,6 +86,8 @@
         {% endfor %}
         <div class="row end" style="margin-top:10px">
           <button class="secondary" name="action" value="regenerate" onclick="return confirm('Regenerate from your confirmed facts? Your manual edits in this version will be replaced (older versions are kept).')">Regenerate from profile</button>
+          <label class="small" style="margin:0">Pages <input type="number" name="page_target" min="1" max="5" style="width:4em" value="{{ pf.target if pf else '' }}"></label>
+          <button class="secondary" name="action" value="fit" title="Saves your edits, then leaves out the least relevant bullets until the resume fits">Fit to page limit</button>
           <button name="action" value="save" class="big">Save edits as new version</button>
         </div>
       </form>
