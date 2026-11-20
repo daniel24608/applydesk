@@ -73,6 +73,11 @@ CREATE TABLE IF NOT EXISTS questions (
   context TEXT, answer TEXT, status TEXT DEFAULT 'open', created_fact_id INTEGER,
   created_at TEXT, answered_at TEXT
 );
+CREATE TABLE IF NOT EXISTS ai_suggestions (
+  id INTEGER PRIMARY KEY, application_id INTEGER, bullet_key TEXT, combine_keys TEXT, fact_ids TEXT,
+  original TEXT, suggestion TEXT, rationale TEXT, problems TEXT, source TEXT,
+  status TEXT DEFAULT 'pending', created_at TEXT, decided_at TEXT
+);
 CREATE TABLE IF NOT EXISTS cover_letters (
   id INTEGER PRIMARY KEY, application_id INTEGER, version INTEGER, text TEXT, origin TEXT, created_at TEXT
 );

@@ -64,6 +64,7 @@
                   <div class="links">
                     {% for f in b.fact_ids %}<span class="fact-link" title="{{ facts[f].text if f in facts }}">fact #{{ f }}</span> <span class="badge {{ 'ok' if f in facts and facts[f].status == 'confirmed' else 'bad' }}">{{ facts[f].status if f in facts else 'missing' }}</span>{% endfor %}
                     {% if b.fit_cut and not b.include %}<span class="badge warn">left out to fit page limit</span>{% endif %}
+                    {% if b.ai_rewrite %}<span class="badge info">AI rewrite (accepted)</span>{% endif %}{% if b.merged_into %}<span class="badge">combined into {{ b.merged_into }}</span>{% endif %}
                     {% if b.added %}<span class="badge info">from profile</span>{% endif %}{% if b.edited %}<span class="badge warn">edited by you</span>{% endif %}
                     {% if b.responsibility %}<span class="badge">responsibility</span>{% endif %}
                     {% for c in b.competencies %}<span class="badge">{{ c }}</span>{% endfor %}
@@ -92,6 +93,58 @@
         </div>
       </form>
       {% if versions|length > 1 %}<details><summary>Version history ({{ versions|length }})</summary><ul class="clean small">{% for v in versions %}<li>v{{ v.version }} · {{ v.origin }} · {{ v.created_at|dt }}</li>{% endfor %}</ul></details>{% endif %}
+    </div>
+
+    <!-- AI REWRITES -->
+    <div class="card" id="ai">
+      <h2>AI rewrites</h2>
+      <p class="small muted">Claude rewrites your included bullets to show action, scope and impact, using only each bullet's confirmed facts. Every suggestion is checked here before you can accept it: no new numbers, tools or leadership claims, team work stays attributed, no avoid-listed words. Nothing changes until you accept. Uses your Claude subscription (no API credits).</p>
+      {% if ai.prompt_error %}<div class="note warn">{{ ai.prompt_error }}</div>{% else %}
+      <div class="row">
+        <form method="post" action="{{ url_for('main.app_ai', aid=app.id) }}">{{ csrf() }}
+          <button name="action" value="claude_code" {{ '' if ai.claude_code.available else 'disabled' }}
+                  onclick="this.textContent='Asking Claude Code… (up to a few minutes)'">Rewrite with Claude Code</button>
+        </form>
+        <span class="small muted">{% if ai.claude_code.available %}Runs Claude Code on this computer with your login.{% else %}{{ ai.claude_code.detail }}{% endif %}</span>
+      </div>
+      <details {{ 'open' if not ai.claude_code.available and not ai.pending }}><summary>Or use Cowork / claude.ai (copy-paste)</summary>
+        <ol class="small">
+          <li>Copy this prompt and paste it into a new Cowork or claude.ai chat.</li>
+          <li>Paste Claude's whole reply below and click <em>Check reply</em>.</li>
+        </ol>
+        <div class="copybox"><button class="copy secondary" data-target="ai-prompt" type="button">Copy prompt</button>
+          <pre id="ai-prompt" style="max-height:220px;overflow:auto;white-space:pre-wrap">{{ ai.prompt }}</pre></div>
+        <form method="post" action="{{ url_for('main.app_ai', aid=app.id) }}">{{ csrf() }}
+          <textarea name="reply" class="tall" placeholder='Paste the reply here (it starts with {"rewrites": ...)'></textarea>
+          <button name="action" value="paste">Check reply</button>
+        </form>
+      </details>
+      {% endif %}
+      {% if ai.pending %}
+        <form method="post" action="{{ url_for('main.app_ai', aid=app.id) }}">{{ csrf() }}
+          {% for r in ai.pending %}
+            <div class="change">
+              <label style="display:flex;gap:8px;align-items:flex-start;margin:0">
+                <input type="checkbox" name="sid" value="{{ r.id }}" {{ 'checked' if r.ok }} {{ '' if r.ok else 'disabled' }}>
+                <div>
+                  <div class="small muted">{{ r.where }} · {{ 'Claude Code' if r.source == 'claude_code' else 'pasted reply' }}{% if r.combine %} · combines {{ r.combine|length + 1 }} bullets{% endif %}</div>
+                  <div><del>{{ r.original }}</del>{% for t in r.combined_texts %}<br><del>{{ t }}</del>{% endfor %}</div>
+                  <div><ins>{{ r.suggestion }}</ins></div>
+                  {% if r.rationale %}<div class="small muted">{{ r.rationale }}</div>{% endif %}
+                  {% if r.stale %}<div class="note warn">The bullet changed since this suggestion. Ask again for a fresh one.</div>{% endif %}
+                  {% for p in r.problems %}<div class="note flag">Can't apply: {{ p }}.</div>{% endfor %}
+                </div>
+              </label>
+            </div>
+          {% endfor %}
+          <div class="row end">
+            <button class="ghost" name="action" value="dismiss">Dismiss selected</button>
+            <button class="secondary" name="action" value="accept_all">Accept all that passed</button>
+            <button name="action" value="accept" class="big">Accept selected</button>
+          </div>
+          <p class="small muted">Accepting creates a new resume version and clears any approval. The original wording stays in the change list; edit the bullet, or re-check a combined bullet, to undo. Your profile facts are never changed.</p>
+        </form>
+      {% endif %}
     </div>
 
     <!-- CHANGES -->

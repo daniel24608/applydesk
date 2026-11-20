@@ -39,6 +39,9 @@ class Config:
         # Optional LLM drafting (Anthropic API). Off unless a key is present.
         self.anthropic_api_key = env.get("ANTHROPIC_API_KEY", "").strip() or None
         self.anthropic_model = env.get("APPLYDESK_LLM_MODEL", "claude-sonnet-5-5")
+        # Claude Code CLI used for AI rewrites with your Claude subscription (no API key needed).
+        self.claude_cmd = env.get("APPLYDESK_CLAUDE_CMD", "claude -p --output-format json").strip()
+        self.claude_timeout = int(env.get("APPLYDESK_CLAUDE_TIMEOUT", "300"))
 
         # Optional SMTP for approved outbound email (follow-ups, email-based applications).
         self.smtp_host = env.get("SMTP_HOST", "").strip() or None

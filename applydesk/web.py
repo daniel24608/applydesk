@@ -7,6 +7,7 @@ from pathlib import Path
 
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for)
 
+from . import airewrite as AI
 from . import ats as ATS
 from . import drafting as D
 from . import jobs as J
@@ -435,6 +436,14 @@ def applications():
     return render_template("applications.html", apps=rows)
 
 
+def _ai_ctx(d, aid: int) -> dict:
+    try:
+        prompt, prompt_error = AI.build_prompt(d, aid), ""
+    except AI.RewriteError as e:
+        prompt, prompt_error = "", str(e)
+    return {"pending": AI.pending(d, aid), "claude_code": AI.claude_code_status(cfg()), "prompt": prompt, "prompt_error": prompt_error}
+
+
 def _app_ctx(aid: int) -> dict:
     d = db()
     S.recover_stale(d)
@@ -461,7 +470,7 @@ def _app_ctx(aid: int) -> dict:
         "submissions": S.for_app(d, aid), "methods": S.available_methods(cfg(), app),
         "events": d.all("SELECT * FROM events WHERE application_id = ? ORDER BY id DESC", aid),
         "messages": _messages(d, aid),
-        "facts": fact_rows, "llm_on": bool(cfg().anthropic_api_key), "statuses": W.TRACKING_STATUSES,
+        "facts": fact_rows, "llm_on": bool(cfg().anthropic_api_key), "ai": _ai_ctx(d, aid), "statuses": W.TRACKING_STATUSES,
         "cl_numbers": D.cover_letter_numbers_check(d, D.current_cover_letter(d, aid)["text"]) if D.current_cover_letter(d, aid) else [],
     }
 
@@ -582,6 +591,37 @@ def app_suggest(aid):
                 flash("The suggestion was discarded because it " + "; ".join(res["problems"]) + ".", "warn")
             break
     return redirect(url_for("main.application", aid=aid) + "#resume")
+
+
+@bp.post("/applications/<int:aid>/ai")
+def app_ai(aid):
+    """AI bullet rewrites through Claude Code (your subscription) or a reply pasted from Cowork/claude.ai."""
+    d = db()
+    action = request.form.get("action", "")
+    try:
+        if action in ("claude_code", "paste"):
+            res = (AI.rewrite_with_claude_code(d, cfg(), aid) if action == "claude_code"
+                   else AI.ingest_reply(d, aid, request.form.get("reply", ""), "paste"))
+            if not res["total"]:
+                flash("Claude suggested no changes to your bullets.", "ok")
+            else:
+                flash(f"{res['total']} suggestion(s): {res['ok']} passed the fact checks"
+                      + (f", {res['discarded']} can't be applied (reasons shown)." if res["discarded"] else ".")
+                      + " Nothing changes until you accept.", "ok")
+        elif action in ("accept", "accept_all"):
+            ids = ([r["id"] for r in AI.pending(d, aid) if r["ok"]] if action == "accept_all"
+                   else [int(x) for x in request.form.getlist("sid") if x.isdigit()])
+            if W.accept_ai_rewrites(d, aid, ids):
+                flash("Accepted as a new resume version. Any prior approval was cleared.", "ok")
+            else:
+                flash("Nothing to accept. Select suggestions that passed the checks.", "warn")
+        elif action == "dismiss":
+            ids = [int(x) for x in request.form.getlist("sid") if x.isdigit()]
+            AI.dismiss(d, aid, ids or None)
+            flash("Dismissed.", "ok")
+    except AI.RewriteError as e:
+        flash(str(e), "error")
+    return redirect(url_for("main.application", aid=aid) + "#ai")
 
 
 @bp.post("/applications/<int:aid>/cover")
@@ -769,6 +809,10 @@ def settings():
         {"name": "Job feeds: Greenhouse, Lever, Ashby public boards", "state": "network", "detail": "Public APIs, no credentials. Add company boards on the Jobs page."},
         {"name": "ATS benchmark", "state": "connected" if c.benchmark_cmd else "not configured",
          "detail": (f"{c.benchmark_name} via APPLYDESK_BENCHMARK_CMD." if c.benchmark_cmd else "Set APPLYDESK_BENCHMARK_CMD to a command that speaks the JSON protocol in the README. Until then, ATS status is reported as unverified.")},
+        {"name": "AI rewrites with your Claude subscription", "state": "connected" if AI.claude_code_status(c)["available"] else "copy-paste",
+         "detail": ("Claude Code found (" + AI.claude_code_status(c)["detail"] + "). Copy-paste via Cowork / claude.ai also works."
+                    if AI.claude_code_status(c)["available"] else
+                    "Copy-paste via Cowork / claude.ai works now. For one-click rewrites, install Claude Code and log in with your Claude account.")},
         {"name": "LLM drafting (Anthropic API)", "state": "connected" if c.anthropic_api_key else "not configured",
          "detail": (f"Model {c.anthropic_model}. Suggestions are grounding-checked against your facts." if c.anthropic_api_key else "Optional. Set ANTHROPIC_API_KEY in .env.")},
         {"name": "Email (SMTP)", "state": "connected" if c.smtp_host else "not configured",

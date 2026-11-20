@@ -80,6 +80,13 @@ Education is never cut, each job keeps at least one bullet, and every section ke
 
 When you answer a focused question, your answer becomes a **pending revised fact**. You edit the wording until it's exactly true and confirm it. Only then is it applied to the resume.
 
+**AI rewrites (uses your Claude subscription, no API credits).** On the review screen, *AI rewrites* asks Claude to rewrite your included experience, project and activity bullets: precise verbs that match what you did, outcome or verified scope first, less repetition, and bullets that make the same point combined. Two ways to reach Claude:
+
+- **Claude Code on this computer.** If Claude Code is installed and logged in with your Claude account, click *Rewrite with Claude Code*. ApplyDesk runs `claude -p --output-format json` in an empty temporary folder and sends the prompt on stdin. It counts against your plan's usage limits. Change the command with `APPLYDESK_CLAUDE_CMD` and the time limit with `APPLYDESK_CLAUDE_TIMEOUT` (seconds, default 300).
+- **Copy-paste.** Copy the prompt into a Cowork or claude.ai chat, then paste Claude's whole reply back and click *Check reply*.
+
+Claude only sees each bullet's confirmed facts (never pending ones), the posting's requirements and your avoid words. Every suggestion is then checked in code. It can't be accepted if it adds numbers, tools or skills not in the linked facts, uses leadership wording (led, managed, mentored...) the facts don't state, drops team attribution, uses avoid-listed words, or combines bullets from different entries. Suggestions that pass are pre-selected; you accept them, which creates a new resume version and clears any approval. Your profile facts never change. Any follow-up question Claude asks becomes a focused question on the review screen. Resume text sent to Claude goes through your own Claude account; ApplyDesk doesn't log it.
+
 ### 4. Review screen and packet
 For each application, one screen shows:
 - the original posting
@@ -126,6 +133,7 @@ For each application, one screen shows:
 | Import from a job link | **Connected** (public web) | Uses schema.org `JobPosting` data or page text. Pages behind a login or built with JavaScript fall back to manual paste. |
 | Greenhouse / Lever / Ashby feeds | **Connected** (public APIs, no credentials) | Add a company's board token. Postings are filtered by your target titles. |
 | ATS benchmark | **Connected when configured** | See the protocol below. Without one, ATS status is **Unverified**. |
+| AI rewrites via Claude Code | **Connected when Claude Code is installed** | Uses your Claude subscription. Copy-paste through Cowork or claude.ai works without it. |
 | LLM drafting (Anthropic API) | **Connected when configured** | Optional bullet-wording and cover-letter suggestions. Each one is grounding-checked: if it adds numbers or skills that aren't in your facts, it's discarded. |
 | Email (SMTP) | **Connected when configured** | Sends approved follow-ups and email applications. You confirm receipt. |
 | Employer portals (Workday, Greenhouse apply forms, etc.) | **Manual completion** | ApplyDesk opens the official application, and you complete it there. No form automation, no CAPTCHA handling, no attestations on your behalf. |
@@ -177,6 +185,7 @@ applydesk/
   fit.py            fit assessment (separate from ATS)
   rubric.py, tailor.py  rubric checks, tailoring, fact links, questions
   pagefit.py        fit the tailored resume to the master's page count (cuts only, undoable)
+  airewrite.py      AI bullet rewrites via Claude Code or copy-paste, checked against confirmed facts
   ats.py            manual assessment + benchmark integration
   drafting.py, llm.py   screening answers, cover letters, optional LLM
   render.py         PDF/DOCX/TXT export, extraction and presentation checks
