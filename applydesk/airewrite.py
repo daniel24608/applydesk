@@ -176,6 +176,8 @@ SOFT_TERMS = {"collaboration", "communication", "cross-functional", "problem sol
 def check_rewrite(text: str, facts: list[str], avoid_words: list[str], kind: str) -> list[str]:
     probs = []
     for p in grounding_problems(text, facts):
+        if p.startswith("introduces numbers"):
+            continue  # estimated numbers are allowed and shown to you to confirm (see estimated_note)
         if p.startswith("introduces skills/tools"):
             terms = [t.strip() for t in p.split(":", 1)[1].split(",")]
             terms = [t for t in terms if t.lower() not in SOFT_TERMS]
@@ -215,6 +217,13 @@ def validate(db: DB, app_id: int, rows: list[dict]) -> list[dict]:
         if not combine and r["text"] == it["text"]:
             continue
         probs += check_rewrite(r["text"], facts, avoid, it["kind"])
+        from .textailor import changed_numbers, estimated_numbers
+        changed = changed_numbers(r["text"], facts)
+        if changed:
+            probs.append("changes a number in your facts (" + "; ".join(changed) + ")")
+        est = estimated_numbers(r["text"], facts)
+        if est:
+            r["why"] = (r["why"] + " " if r["why"] else "") + f"Estimated number(s) not in your facts: {', '.join(est)}. Keep only if you can defend them."
         used.add(r["bullet_id"])
         used.update(combine)
         out.append({"key": r["bullet_id"], "combine": combine, "fact_ids": fids, "original": it["text"],

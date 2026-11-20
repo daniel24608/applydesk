@@ -204,48 +204,176 @@ def heuristic_plan(tex: dict, parsed: dict) -> dict:
             "notes": [], "questions": [], "summary": ""}
 
 
+def default_headline(tex: dict, parsed: dict, job_title: str) -> str | None:
+    """'Software Engineer | Python · C++ · SQL' when no entry title already carries the posting's title."""
+    ct = core_title(job_title)
+    if not ct or any(title_in(t, ct) for t in master_titles(tex)):
+        return None
+    vocab_items = [i for s in tex.get("sections", []) for g in s.get("groups", []) or [] for i in g["items"]]
+    want = list((parsed or {}).get("essential_terms") or []) + list((parsed or {}).get("preferred_terms") or [])
+    picks = []
+    for canon in want:
+        for i in vocab_items:
+            if canon in find_terms(i, strict=False) and i not in picks:
+                picks.append(i)
+                break
+        if len(picks) == 4:
+            break
+    return ct + (" | " + " · ".join(picks) if picks else "")
+
+
 # ---------------------------------------------------------------------------
 # AI prompt
 # ---------------------------------------------------------------------------
 
-RULES = """You are an expert technical recruiter and resume writer. Tailor the candidate's MASTER resume (below) to ONE job posting. Your output becomes a {pages}-page resume rendered in the candidate's own LaTeX template. A program checks every claim you write against the master, so stay strictly truthful.
+RULES = """You are a senior technical recruiter and resume writer. Tailor the candidate's MASTER resume (below) to ONE job posting. Your output becomes a {pages}-page resume rendered in the candidate's own LaTeX template (single column, exported to PDF). A program checks every claim against the master: tools, titles and responsibilities must come from it, and estimated numbers are flagged for the candidate to confirm.
 
-GOAL: the strongest possible {pages}-page resume for THIS posting: high ATS keyword match and a recruiter who sees proof of every key requirement in a 10-second skim.
+The resume must survive three readers: (1) the ATS parser and its keyword ranking, (2) a recruiter's 7-second skim of the bold titles, technologies and numbers, (3) an engineer who will ask the candidate to defend every noun, number and acronym on it.
 
-SELECTION
-1. Choose the entries and bullets that best prove the posting's required qualifications, then preferred ones. Drop entries that don't help this job. Typical one page: Education, all relevant work/research experience (2-4 bullets each), the 3-4 most relevant projects (2-3 bullets each), Skills.
-2. Keep work and research experience in the master's order. Order projects by relevance to this posting, most relevant first. Within an entry, put the bullet most relevant to this posting first.
-3. Supply about 15% MORE bullets than fit and give every bullet a global "rank" (1 = most important on the whole page). The program compiles the PDF and removes the highest-numbered ranks until it fits on exactly {pages} page(s), so rank honestly. One page holds roughly 16-20 two-line bullets with this template.
+SELECTION (halo effect: the strongest, most relevant evidence goes where it's seen first)
+1. Choose entries and bullets that prove the posting's required qualifications first, then preferred ones. Drop entries that don't help this job. A typical page: Education, relevant work/research experience (2-3 bullets each, up to 4 for the single most relevant role), the 3-4 most relevant projects (2-3 bullets each), Skills.
+2. Keep work and research experience in the master's order. Order projects by relevance, most relevant first. Prefer independent, deployed or research projects over routine course assignments. Within an entry, put the bullet most relevant to this posting first.
+3. Supply about 15% MORE bullets than fit and give every bullet a global "rank" (1 = most important on the page). The program compiles the PDF and removes the highest ranks until it fits exactly {pages} page(s). One page holds roughly 16-20 two-line bullets with this template.
 
-BULLET RULES (the ATS/recruiter rubric)
-4. Formula: strong past-tense action verb + what the candidate did, with the specific technology + measurable result or scope. When there is a metric, lead with the result: "Cut X by Y% by doing Z" (Google's XYZ form). Ongoing work ("In Progress") uses present tense.
-5. Every bullet carries a number from its sources when one exists. Bold the 1-2 key metrics or the key technology with **double asterisks**, as the master does. Never bold whole clauses.
-6. Length: one full line (about 95-110 characters) or two full lines (about 190-215 characters). Never a second line with only a few words. Never three lines.
-7. Use precise verbs (built, cut, raised, designed, deployed, diagnosed, benchmarked, automated...). Never start with Helped, Worked on, Assisted, Participated, Responsible for, Utilized. No first person, no filler (successfully, various, in order to), no clichés (passionate, hard-working, team player).
-8. Vary opening verbs: no verb opens more than two bullets on the page or two bullets in one entry.
-9. Mirror the posting's exact terminology for skills, tools and concepts when the sources support it (e.g. posting says "model serving", source says "served via FastAPI" -> "model serving via FastAPI"). Each required skill the master supports should appear in at least one bullet and in Skills.
+ATS KEYWORDS
+4. Exact job title: the posting's title is "{core_title}". {title_rule}
+5. Mirror the posting's exact wording for skills, tools and concepts when the sources support it (posting says "model serving", source says "served via FastAPI" -> "model serving via FastAPI").
+6. Each of the posting's top 5 skills that the master supports should appear 2-3 times on the page: in Skills AND in at least one bullet that shows it in use. Skills are the index; bullets are the proof.
+7. Acronyms: when the posting uses a term that has an acronym, write the full form with the acronym in parentheses the first time it appears on the page, then just the acronym: "machine learning (ML)", "Amazon Web Services (AWS)", "continuous integration/continuous deployment (CI/CD)", "natural language processing (NLP)", "large language models (LLMs)".
+8. Never stuff keywords or list a skill the master doesn't show. A required skill the master can't support goes in keywords_missing.
+
+BULLET RULES
+9. Defensible formula: strong past-tense action verb + the system and what the candidate did with which technology + the constraint or scale + the measurable result. With a metric, lead with the result: "Cut X by Y% by doing Z" (XYZ form). Ongoing work ("In Progress") uses present tense.
+10. Every bullet should carry a number. Use the sources' numbers first. When a source gives none, you may quantify the impact with the biggest figure the candidate could defend in an interview from what the sources describe (scale, users, time saved, volume), or derive one from stated figures (300+ documents/day -> 6,000+ documents/month). A number the sources state must stay exactly as stated. Never use a number from DO NOT USE.
+11. Bold with **double asterisks** the key metric(s) AND the 1-2 posting technologies the bullet proves, so a skimming recruiter sees stack and impact. At most 3 bold phrases per bullet; never bold whole clauses.
+12. Lines must end near the right margin: one full line (about 95-110 characters) or two full lines (about 190-215 characters). Never a line holding only a few words; never three lines.
+13. Builder, not bystander: precise verbs (built, cut, raised, designed, deployed, diagnosed, benchmarked, automated, shipped...). Never Helped, Worked on, Assisted, Participated, Responsible for, Utilized, "demonstrated proficiency" or "proven track record". No first person, filler or clichés.
+14. Vary opening verbs: no verb opens more than two bullets on the page, or two bullets in one entry.
 
 TRUTHFULNESS (hard rules: a program rejects violations and reverts to the master wording)
-10. Each bullet lists "sources": the ids (B... primary bullets, A... alternate wordings) of the SAME entry whose facts it uses. Use only facts stated in those sources: no new numbers, tools, technologies, outcomes, team sizes, users or responsibilities. Copy numbers exactly.
-11. Never use anything under DO NOT USE. Never combine numbers the notes say were measured under different conditions.
-12. Leadership verbs (led, managed, mentored, owned, spearheaded...) only when the sources say so. Keep team attribution when the sources describe team work.
-13. Titles, organizations and dates never change. You may switch an entry's heading or stack only to one of its listed HEADING OPTIONS / STACK OPTIONS (exact text).
-14. Skills: only items that appear in the master's Skills section or project stacks. Reorder so the posting's skills come first within each category; drop items irrelevant to this job if space is tight. Keep the category labels.
-15. Coursework: only courses in the master; list the 4-7 most relevant to this posting, most relevant first.
-16. Follow the AUTHOR'S NOTES whenever they apply to this employer or role type. They are the candidate's own instructions.
-17. Never use these avoid-listed words: {avoid}
+15. Each bullet lists "sources": ids (B... primary bullets, A... alternate wordings) of the SAME entry whose facts it uses. Use only those facts for tools, technologies and responsibilities. Numbers follow rule 10; every number not in the sources is shown to the candidate as an estimate to confirm.
+16. Never use anything under DO NOT USE. Never combine numbers the notes say were measured under different conditions.
+17. Leadership verbs (led, managed, mentored, owned, spearheaded...) only when the sources say so. Keep team attribution when the sources describe team work.
+18. Organizations and dates never change. A job title changes only to one of its HEADING OPTIONS. If a different title would match this posting better and is defensible from the role's bullets (e.g. "Machine Learning Engineer Intern" -> "Software Engineer Intern" for a software engineering posting), put it in "title_suggestions"; the candidate decides, so don't apply it yourself.
+19. Projects: pick a HEADING/STACK OPTION, or write a clearer project title that keeps the project's own name (the part before " – ", if any) and uses only words its bullets and stack support.
+20. Skills: only items in the master's Skills section or project stacks. Keep the category labels, put the posting's skills first in each category, and drop items irrelevant to this role so it reads as a specialist, not a list of everything.
+21. Coursework: only courses in the master; the 4-6 most relevant, most relevant first (aim for one line).
+22. Follow the AUTHOR'S NOTES whenever they apply to this employer or role type. They are the candidate's own instructions.
+23. Never use these avoid-listed words: {avoid}
 
 Reply with ONLY one JSON object (no markdown fences, no commentary) in exactly this shape:
 {{"summary": "one sentence on the angle you took for this posting",
+ "headline": "",
  "entries": [{{"id": "S1E0", "heading": "", "stack": "", "bullets": [{{"sources": ["S1E0B0", "S1E0A2"], "text": "Cut **~70%** of ...", "rank": 1, "why": "short reason"}}]}}],
  "skills": [{{"label": "Languages", "items": ["Python", "C++"]}}],
  "coursework": ["Machine Learning", "Database Systems"],
  "activities": {{"S5": ["Member, ..."]}},
+ "title_suggestions": [{{"id": "S1E0", "title": "Software Engineer Intern", "why": "short reason"}}],
  "keywords_covered": ["..."],
  "keywords_missing": ["required skills the master can't support"],
- "notes_for_candidate": ["short, specific notes, e.g. a gap to fill"],
+ "notes_for_candidate": ["short, specific notes, e.g. a gap to fill or a project link worth adding"],
  "questions": ["a question whose answer would make a bullet stronger (only if useful)"]}}
 List entries in the order they should appear. Leave "heading"/"stack" empty to keep the current ones. Omit an entry to leave it off the resume. Omit "activities" to keep that section as is, or give an empty list to drop it."""
+
+
+# ---------------------------------------------------------------------------
+# Job title, acronyms, keyword frequency
+# ---------------------------------------------------------------------------
+
+def core_title(title: str) -> str:
+    """'Software Engineer, New Grad (2027)' -> 'Software Engineer'. Keeps 'Intern' and seniority words."""
+    t = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", title or "")
+    t = re.split(r"\s[-–—|:]\s|,|\s/\s", t)[0]
+    t = re.sub(r"\b(I{1,3}|IV|L\d|\d{4})\b", " ", t)
+    return re.sub(r"\s+", " ", t).strip(" -–")
+
+
+def title_in(text: str, title: str) -> bool:
+    ct = norm(title).strip()
+    return bool(ct) and (" " + ct + " ") in (" " + norm(text) + " ")
+
+
+def master_titles(tex: dict) -> list[str]:
+    out = []
+    for _, e in iter_entries(tex):
+        if e.get("macro") == "resumeSubheading":
+            out.append(e["title"])
+            out += [o["title"] for o in e.get("heading_options", []) if o.get("title")]
+    return out
+
+
+ACRONYMS = [("AWS", "Amazon Web Services"), ("GCP", "Google Cloud Platform"), ("ML", "machine learning"),
+            ("NLP", "natural language processing"), ("LLMs", "large language models"), ("LLM", "large language model"),
+            ("CI/CD", "continuous integration/continuous deployment"), ("AI", "artificial intelligence"),
+            ("RAG", "retrieval-augmented generation"), ("ETL", "extract, transform, load"),
+            ("OOP", "object-oriented programming"), ("CV", "computer vision"), ("SWE", "software engineering")]
+
+
+def _has_acr(text: str, acr: str) -> bool:
+    return bool(re.search(r"(?<![A-Za-z0-9])" + re.escape(acr) + r"(?![A-Za-z0-9])", text or ""))
+
+
+def _has_full(text: str, full: str) -> bool:
+    pat = re.escape(full.lower()).replace(r"\ ", r"[\s\-]+").replace("/", "[/ ]")
+    return bool(re.search(r"(?<![a-z])" + pat, (text or "").lower()))
+
+
+def acronym_pairs(posting: str, resume: str) -> list[dict]:
+    """Acronym/full-form pairs the posting uses, and whether the resume carries both forms."""
+    out, seen = [], set()
+    for acr, full in ACRONYMS:
+        if full.lower() in seen or acr in ("CV", "SWE"):
+            continue
+        in_post = _has_acr(posting, acr) or _has_full(posting, full)
+        if not in_post:
+            continue
+        a, f = _has_acr(resume, acr), _has_full(resume, full)
+        if not a and not f:
+            continue  # not on the resume at all: that's a keyword question, not an acronym one
+        seen.add(full.lower())
+        out.append({"acronym": acr, "full": full, "ok": a and f, "missing": "" if a and f else (full if a else acr)})
+    return out
+
+
+def expand_skill_acronyms(content: dict, posting: str) -> list[dict]:
+    """Write a Skills item as 'Full form (ACR)' when the posting uses the term and the page only has one form."""
+    from .render import resume_lines
+    text = "\n".join(resume_lines(content))
+    changes = []
+    for pair in acronym_pairs(posting, text):
+        if pair["ok"]:
+            continue
+        acr, full = pair["acronym"], pair["full"]
+        for s in content.get("sections", []):
+            for g in s.get("skills", []) or []:
+                for it in g["items"]:
+                    if it["text"] in (acr, full) or norm(it["text"]) in (norm(acr), norm(full)):
+                        before = it["text"]
+                        it["text"] = f"{full[:1].upper() + full[1:]} ({acr})"
+                        changes.append({"type": "acronym", "where": g.get("label") or "Skills", "before": before,
+                                        "after": it["text"], "reason": "ATS search may use either form; the posting uses this "
+                                                                       "term, so both the full name and the acronym are on the page."})
+                        break
+                else:
+                    continue
+                break
+    return changes
+
+
+def count_term(text: str, canon: str) -> int:
+    from .textutil import VARIANT_TO_CANON
+    variants = {v for v, c in VARIANT_TO_CANON.items() if c == canon} | {canon}
+    low = " " + norm(text) + " "
+    return sum(low.count(" " + v + " ") + low.count(" " + v + "s ") for v in variants if len(v) > 1)
+
+
+def resume_filename(name: str, job_title: str, ext: str = "pdf", year: int | None = None) -> str:
+    """First_Last_Role_Year.pdf: the name a recruiter downloads and an ATS indexes."""
+    from datetime import date
+    def part(x):
+        return "_".join(w for w in re.sub(r"[^A-Za-z0-9+#]+", " ", x or "").split())
+    pieces = [part(name) or "Resume", part(core_title(job_title)), str(year or date.today().year)]
+    return "_".join(p for p in pieces if p) + "." + ext
 
 
 def _fmt_bold(text: str, bold: list[str]) -> str:
@@ -292,7 +420,15 @@ def master_listing(tex: dict) -> str:
 
 
 def build_prompt_text(tex: dict, job: dict, parsed: dict, avoid: list[str], pages: int = 1) -> str:
-    out = [RULES.format(pages=pages, avoid=", ".join(avoid) or "(none)"), ""]
+    ct = core_title(job.get("title") or "") or "the posting's title"
+    have = [t for t in master_titles(tex) if title_in(t, ct)]
+    if have:
+        rule = f'It already appears in an entry title or heading option ("{have[0]}"); prefer that option and leave "headline" empty.'
+    else:
+        rule = (f'It isn\'t in any entry title, so write "headline": one line under the name that starts with exactly '
+                f'"{ct}", then " | " and 3-4 of the posting\'s skills the master proves, separated by " · " '
+                f'(e.g. "{ct} | Python · C++ · SQL · Docker"). Skills only from the master.')
+    out = [RULES.format(pages=pages, avoid=", ".join(avoid) or "(none)", core_title=ct, title_rule=rule), ""]
     out.append(f"JOB POSTING: {job.get('title') or ''} at {job.get('company') or ''}")
     ess = ", ".join(sorted(set((parsed or {}).get("essential_terms") or [])))
     pre = ", ".join(sorted(set((parsed or {}).get("preferred_terms") or [])))
@@ -363,6 +499,54 @@ SOFT_TERMS = {"collaboration", "communication", "cross-functional", "problem sol
               "attention to detail", "time management", "stakeholder management", "teamwork", "presentation"}
 
 
+_UNIT_NUM = (r"[~≈]?\s?(\d[\d,]*(?:\.\d+)?)\s?(%|x|×|[KkMmBb](?![A-Za-z])|ns|ms|µs|us|pp|seconds?|secs?|minutes?|mins?|"
+             r"hours?|hrs?|days?|weeks?|months?|years?|users?|customers?|requests?|records?|rows?|tests?|stores?|teams?|people)")
+
+
+def changed_numbers(text: str, src_texts: list[str]) -> list[str]:
+    """A stated figure replaced by a different one in the same phrase: 'by ~70% across' -> 'by ~85% across'."""
+    out = []
+    for src in src_texts:
+        for m in re.finditer(r"([A-Za-z]+)\W+" + _UNIT_NUM + r"(?=(?:\W+([A-Za-z]+))?)", src):
+            prev, val, unit, nxt = m.group(1), m.group(2).replace(",", ""), m.group(3), m.group(4)
+            pat = (r"(?i)\b" + re.escape(prev) + r"\W+[~≈]?\s?(\d[\d,]*(?:\.\d+)?)\s?" + re.escape(unit)
+                   + (r"\W+" + re.escape(nxt) + r"\b" if nxt else r"(?![A-Za-z])"))
+            stated = {mv.group(1).replace(",", "") for t in src_texts for mv in re.finditer(_UNIT_NUM, t) if mv.group(2) == unit}
+            for mm in re.finditer(pat, text):
+                got = mm.group(1).replace(",", "")
+                if got != val and got not in stated:  # reusing another stated figure isn't a change
+                    out.append(f"{val}{unit} became {got}{unit}")
+    return sorted(set(out))
+
+
+def estimated_numbers(text: str, src_texts: list[str], context: str = "") -> list[str]:
+    """Numbers in the text that aren't in the cited master wording: estimates you must be able to defend."""
+    from .texresume import numbers_of
+    have = set()
+    for t in src_texts + [context]:
+        have |= numbers_of(t)
+    return sorted(numbers_of(text) - have)
+
+
+IMPLIES = {"fastapi": {"rest api"}, "flask": {"rest api"}, "django": {"rest api"}, "spring": {"rest api"},
+           "node.js": {"rest api"}, "pytorch": {"machine learning", "deep learning"}, "tensorflow": {"machine learning", "deep learning"},
+           "scikit-learn": {"machine learning"}, "aws": {"cloud"}, "gcp": {"cloud"}, "azure": {"cloud"},
+           "large language models": {"artificial intelligence", "natural language processing"},
+           "deep learning": {"machine learning"}, "computer vision": {"machine learning"}, "pytest": {"testing"}}
+
+
+def implied_terms(terms: set, text: str) -> set:
+    """Terms a source supports without naming them: FastAPI serves REST APIs, a pipeline is a data pipeline."""
+    out = set()
+    for t in terms:
+        out |= IMPLIES.get(t, set())
+    if re.search(r"(?i)\bpipelines?\b", text):
+        out.add("data pipelines")
+    if re.search(r"(?i)\b(unit tests?|test suite|tests?\b.*coverage)", text):
+        out.add("testing")
+    return out
+
+
 def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: list[str]) -> list[str]:
     from .airewrite import TEAM_CUES, _leadership_problems
     from .texresume import numbers_of
@@ -370,15 +554,18 @@ def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: li
     have_nums = set()
     for t in src_texts + [context]:
         have_nums |= numbers_of(t)
-    extra = sorted(numbers_of(text) - have_nums)
-    if extra:
-        probs.append("number(s) not in the sources: " + ", ".join(extra))
+    # New numbers are allowed (estimates you can defend; see estimated_numbers). Two kinds are refused:
+    # numbers you marked RETIRED / don't use, and a figure your master states that the rewrite changes.
+    changed = changed_numbers(text, src_texts)
+    if changed:
+        probs.append("changes a number your master states (" + "; ".join(changed) + ")")
     bad = sorted(numbers_of(text) & set(blocked_numbers or []) - have_nums)
     if bad:
         probs.append("uses retired number(s): " + ", ".join(bad))
     have_terms = set()
-    for t in src_texts + [context]:
+    for t in src_texts + [context, re.sub(r"(?<=[A-Za-z+#])\d+\b", "", context)]:  # "C++17" also proves "C++"
         have_terms |= set(find_terms(t, strict=False))
+    have_terms |= implied_terms(have_terms, " ".join(src_texts + [context]))
     extra_terms = sorted(t for t in set(find_terms(text, strict=True)) - have_terms if t not in SOFT_TERMS)
     if extra_terms:
         probs.append("skill/tool not in the sources: " + ", ".join(extra_terms))
@@ -388,7 +575,7 @@ def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: li
     return probs
 
 
-def validate_plan(tex: dict, raw: dict, avoid: list[str]) -> dict:
+def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -> dict:
     """Resolve an AI reply against the master. Invalid wording reverts to the source wording."""
     from .rubric import check_bullet
     entries = {e["id"]: (s, e) for s, e in iter_entries(tex)}
@@ -398,7 +585,7 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str]) -> dict:
             "notes": [str(x)[:400] for x in (raw.get("notes_for_candidate") or []) if str(x).strip()][:8],
             "questions": [str(x)[:400] for x in (raw.get("questions") or []) if str(x).strip()][:6],
             "keywords_missing": [str(x)[:60] for x in (raw.get("keywords_missing") or [])][:20],
-            "rejected": []}
+            "rejected": [], "core_title": core_title(job_title)}
     seen_entries, rank_fallback = set(), 1000
     for re_ in raw.get("entries") or []:
         if not isinstance(re_, dict):
@@ -419,8 +606,15 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str]) -> dict:
             stacks = {norm(o["stack"]): o["stack"] for o in e.get("heading_options", []) if o.get("stack")}
             t_ok = titles.get(norm(want_t)) if want_t and norm(want_t) != norm(e["title"]) else None
             s_ok = stacks.get(norm(want_s)) if want_s and norm(want_s) != norm(e.get("stack") or "") else None
-            if want_t and not t_ok and norm(want_t) != norm(e["title"]):
-                plan["rejected"].append({"where": _entry_label(e), "text": want_t, "problems": ["heading isn't one of the options in your master"]})
+            if want_t and not t_ok and norm(want_t) != norm(e["title"]) and e.get("macro") == "resumeProjectHeading":
+                probs = project_title_problems(want_t, e)
+                if probs:
+                    plan["rejected"].append({"where": _entry_label(e), "text": want_t, "problems": probs})
+                else:
+                    t_ok = want_t
+            elif want_t and not t_ok and norm(want_t) != norm(e["title"]):
+                plan["rejected"].append({"where": _entry_label(e), "text": want_t,
+                                         "problems": ["job titles change only to options in your master (see title suggestions)"]})
             if want_s and not s_ok and norm(want_s) != norm(e.get("stack") or ""):
                 plan["rejected"].append({"where": _entry_label(e), "text": want_s, "problems": ["stack isn't one of the options in your master"]})
             if t_ok or s_ok:
@@ -448,7 +642,8 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str]) -> dict:
                 rank = rank_fallback
                 rank_fallback += 1
             item = {"sources": ids, "text": text, "bold": [b for b in bold if b in text], "rank": rank,
-                    "why": str(rb.get("why") or "")[:300], "problems": []}
+                    "why": str(rb.get("why") or "")[:300], "problems": [],
+                    "estimated": [] if probs else estimated_numbers(text, src_texts, context)}
             if probs:
                 first = srcs[ids[0]]
                 plan["rejected"].append({"where": _entry_label(e), "text": text, "problems": probs,
@@ -504,9 +699,63 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str]) -> dict:
                 by = {norm(x): x for x in sec["lines"]}
                 lines[sec["id"]] = [by[norm(str(x))] for x in want if norm(str(x)) in by]
         plan["lines"] = lines or None
+    # Headline (exact posting title + skills the master proves)
+    hl = str(raw.get("headline") or "").strip()
+    if hl:
+        probs = headline_problems(hl, tex, plan.get("core_title") or "")
+        if probs:
+            plan["rejected"].append({"where": "Headline", "text": hl, "problems": probs})
+        else:
+            plan["headline"] = hl
+    # Title suggestions: shown to you, never applied automatically
+    subs = {e["id"]: e for _, e in iter_entries(tex) if e.get("macro") == "resumeSubheading"}
+    plan["title_suggestions"] = []
+    for ts in raw.get("title_suggestions") or []:
+        if not isinstance(ts, dict):
+            continue
+        e = subs.get(str(ts.get("id") or ""))
+        title = re.sub(r"\s+", " ", str(ts.get("title") or "")).strip()
+        if e and title and len(title) <= 70 and norm(title) != norm(e["title"]):
+            plan["title_suggestions"].append({"id": e["id"], "current": e["title"], "org": e.get("org") or "",
+                                              "title": title, "why": str(ts.get("why") or "")[:200]})
     if not plan["entries"]:
         raise TailorTexError("The reply didn't select any entries from your master.")
     return plan
+
+
+def project_title_problems(title: str, e: dict) -> list[str]:
+    """A rewritten project title keeps the project's own name and claims nothing its bullets don't."""
+    probs = []
+    if len(title) > 80:
+        probs.append("project title is too long for one line")
+    from .textutil import content_tokens
+    name = re.split(r"\s[–—-]\s", e.get("title") or "")[0].strip()
+    want = content_tokens(name)
+    if want and len(want & content_tokens(title)) < max(1, (len(want) + 1) // 2):
+        probs.append(f"drops the project's name (“{name}”)")
+    srcs = [b["text"] for b in e["bullets"]] + [a["text"] for a in e["alternates"]]
+    context = " ".join([e.get("title") or "", e.get("stack") or ""] + [o.get("title", "") + " " + o.get("stack", "")
+                                                                         for o in e.get("heading_options", [])])
+    probs += grounding(title, srcs, context, e.get("blocked_numbers"))
+    return probs
+
+
+def headline_problems(hl: str, tex: dict, ct: str) -> list[str]:
+    from .texresume import split_list
+    probs = []
+    if len(hl) > 110:
+        probs.append("headline is longer than one line")
+    if ct and not norm(hl).strip().startswith(norm(ct).strip()):
+        probs.append(f"headline must start with the posting's exact title (“{ct}”)")
+    vocab = master_vocab(tex)
+    tail = hl.split("|", 1)[1] if "|" in hl else ""
+    items = [x.strip() for x in re.split(r"[·•,]", tail) if x.strip()] if tail else []
+    bad = [x for x in items if norm(x) not in vocab and norm(re.sub(r"\s*\([^)]*\)", "", x)) not in vocab]
+    if bad:
+        probs.append("skills not in your master: " + ", ".join(bad))
+    if FILLER.search(hl) or FIRST_PERSON.search(hl):
+        probs.append("no filler or first person")
+    return probs
 
 
 # ---------------------------------------------------------------------------
@@ -530,8 +779,18 @@ def _bullet(e: dict, item: dict, srcs: dict, kind: str, avoid: list[str], includ
             "latex": first.get("latex") if unchanged and set(item.get("bold") or []) == set(first.get("bold") or []) else None,
             "include": include, "rank": item.get("rank", 999), "relevance": round(1000 - item.get("rank", 999), 1),
             "sources": item["sources"], "why": item.get("why", ""), "reverted": bool(item.get("reverted")),
+            "estimated": list(item.get("estimated") or []),
             "added": False, "edited": False, "notes": bullet_rules(item["text"], kind, avoid, ongoing),
             "competencies": competencies_of(item["text"]), "responsibility": is_responsibility(item["text"])}
+
+
+def entry_cap(kind: str, earlier_included: int = 0) -> int:
+    """Bullets per entry: up to 4 for the first (most relevant) experience entry, 3 elsewhere; education uncapped."""
+    if kind == "education":
+        return 0
+    if kind == "experience":
+        return 4 if earlier_included == 0 else 3
+    return 3
 
 
 def plan_to_content(tex: dict, plan: dict, contact: dict, avoid: list[str], master_id: int | None) -> tuple[dict, list[dict]]:
@@ -578,15 +837,25 @@ def plan_to_content(tex: dict, plan: dict, contact: dict, avoid: list[str], mast
                         entry["bullets"].append(b)
                         used.update(item["sources"])
                         if b["text"] != b["orig_text"] and not b["reverted"] and s["kind"] != "education":
+                            est = b.get("estimated") or []
                             changes.append({"type": "ai_rewrite", "where": _entry_label(e),
                                             "before": " + ".join(srcs[i]["text"] for i in item["sources"]),
                                             "after": b["text"], "fact_ids": b["fact_ids"],
                                             "reason": (item.get("why") or "Rewritten for this posting.")
-                                            + " Checked against the cited master wording."})
+                                            + " Checked against the cited master wording."
+                                            + (f" Estimated number(s) not in your master: {', '.join(est)}. Be ready to "
+                                               "explain how you'd defend them." if est else "")})
                         if b["reverted"]:
                             changes.append({"type": "ai_reverted", "where": _entry_label(e), "before": "", "after": b["text"],
                                             "fact_ids": b["fact_ids"],
                                             "reason": "AI wording refused (" + "; ".join(item["problems"]) + "); kept your master wording."})
+                cap = entry_cap(s["kind"], sum(1 for x in ents if x.get("include")) if s["kind"] == "experience" else 0)
+                planned = sorted([b for b in entry["bullets"] if b["include"]], key=lambda b: b.get("rank", 999))
+                for b in planned[cap:] if cap else []:
+                    b["include"], b["capped"] = False, True
+                    changes.append({"type": "trimmed", "where": _entry_label(e), "before": b["text"], "after": "", "fact_ids": b["fact_ids"],
+                                    "reason": f"At most {cap} bullets for this entry, so recruiters see the strongest ones. "
+                                              "Re-check it in the editor to restore it."})
                 for b0 in e["bullets"]:  # unused master bullets stay available in the editor, unchecked
                     if b0["id"] in used:
                         continue
@@ -626,8 +895,14 @@ def plan_to_content(tex: dict, plan: dict, contact: dict, avoid: list[str], mast
         sections.append(out)
     content = {"contact": contact, "sections": sections, "master_resume_id": master_id, "generated_at": now(),
                "tex": {"preamble": tex["preamble"], "header": tex["header"]},
-               "ai": {k: plan.get(k) for k in ("source", "summary", "notes", "questions", "keywords_missing", "rejected")},
+               "ai": {k: plan.get(k) for k in ("source", "summary", "notes", "questions", "keywords_missing", "rejected",
+                                                "title_suggestions")},
                "excluded_unconfirmed": 0}
+    if plan.get("headline"):
+        content["headline"] = plan["headline"]
+        changes.append({"type": "headline", "before": "", "after": plan["headline"],
+                        "reason": "The posting's exact title wasn't in any of your entry titles, so a one-line headline under "
+                                  "your name carries it (ATS title match), with skills your master proves."})
     return content, changes
 
 
@@ -777,11 +1052,14 @@ def annotate_measured(content: dict, pdf: Path) -> None:
         if mb["lines"] > MAX_BULLET_LINES:
             b["notes"].append({"code": "too_long", "severity": "warn",
                                "message": f"Runs to {mb['lines']} lines in the PDF. Keep bullets to 1–2 lines."})
-        elif mb["lines"] > 1 and mb["last_fill"] < 0.3:
-            words = len(re.findall(r"\S+", b["text"])) - 1
+        elif mb["lines"] > 1 and mb["last_fill"] < 0.5:
             b["notes"].append({"code": "widow", "severity": "warn",
-                               "message": f"Its last line is only {int(mb['last_fill'] * 100)}% full in the PDF. Trim a few words "
-                                          "so it fits on one line, or add detail to fill the second."})
+                               "message": f"Its last line is only {int(mb['last_fill'] * 100)}% full in the PDF. Trim it to one "
+                                          "line or fill out the second so the text block ends near the margin."})
+        elif mb["lines"] == 1 and mb["last_fill"] < 0.6:
+            b["notes"].append({"code": "widow", "severity": "info",
+                               "message": f"Fills only {int(mb['last_fill'] * 100)}% of its line, leaving white space. Add a "
+                                          "detail from your master (stack, scale or result) so it reaches the margin."})
     content.setdefault("ai", {})["overflow"] = m["overflow"]
 
 
@@ -863,7 +1141,7 @@ def polish_prompt(content: dict, tex: dict) -> str | None:
     for key, s, e, b in flagged:
         srcs = srcs_by_entry.get((e.get("tex") or {}).get("id"), {})
         n = max(1, b.get("lines") or 2)
-        per_line = max(60, int(len(b["text"]) / max(1.0, n - 1 + (b.get("last_fill") or 0.15))))
+        per_line = max(60, int(len(b["text"]) / max(0.3, n - 1 + (b.get("last_fill") or 0.15))))
         out.append(f"[{key}] ({e.get('title')}) currently {n} lines: {_fmt_bold(b['text'], b.get('bold'))}")
         out.append(f"    one line: at most {int(per_line * 0.95)} characters; two full lines: {int(per_line * 1.8)}-{int(per_line * 1.97)} characters")
         for sid in b.get("sources") or []:
@@ -897,11 +1175,124 @@ def apply_polish(content: dict, tex: dict, reply: str, avoid: list[str]) -> tupl
         probs = grounding(text, src_texts, context, me.get("blocked_numbers"))
         if not text or probs or text == b["text"]:
             continue
+        est = sorted(set(estimated_numbers(text, src_texts[:-1], context)) - set(estimated_numbers(b["text"], src_texts[:-1], context))
+                     | set(b.get("estimated") or []) & set(estimated_numbers(text, src_texts[:-1], context)))
         changes.append({"type": "ai_polish", "where": e.get("title") or "", "before": b["text"], "after": text,
                         "fact_ids": b["fact_ids"], "reason": "Reworded to fill its lines cleanly in the PDF (same facts)."})
-        b.update(text=text, bold=[x for x in bold if x in text], latex=None, edited=True,
+        b.update(text=text, bold=[x for x in bold if x in text], latex=None, edited=True, estimated=est,
                  notes=bullet_rules(text, s["kind"], avoid))
     return c, changes
+
+
+# ---------------------------------------------------------------------------
+# Readiness: every rule in one checklist
+# ---------------------------------------------------------------------------
+
+def readiness(content: dict, job: dict, parsed: dict, tex: dict | None) -> dict:
+    """Check the version against the ATS, recruiter and interviewer rules. Returns the checklist,
+    the text an ATS extracts from the PDF (in order), and the file name to upload."""
+    from .render import extract_text, extraction_check, resume_lines, resume_pdf
+    from .resume_parser import ALL_ACCEPTED
+    from .rubric import first_word
+    from .textutil import has_metric
+    items = []
+
+    def add(label, ok, detail, level="fail"):
+        items.append({"label": label, "status": "ok" if ok else level, "detail": detail})
+
+    text = "\n".join(resume_lines(content))
+    pf = content.get("page_fit") or {}
+    if pf:
+        add("One page", pf.get("pages", 9) <= pf.get("target", 1), f"{pf.get('pages')} page(s), target {pf.get('target')}")
+        if pf.get("fill"):
+            add("Page filled, no big white gaps", pf["fill"] >= 0.9, f"{int(pf['fill'] * 100)}% of the page used", "warn")
+    ats_text, extracted_ok = "", None
+    with tempfile.TemporaryDirectory() as td:
+        try:
+            pdf = resume_pdf(content, Path(td) / "r.pdf")
+            ats_text = extract_text(pdf)
+            if content.get("tex"):
+                from .texresume import expected_lines
+                lines = expected_lines(content)
+            else:
+                lines = resume_lines(content)
+            ex = extraction_check(pdf, lines)
+            extracted_ok = ex["ok"]
+            add("ATS reads every line, in order", ex["ok"], "Single column, real text, standard fonts." if ex["ok"]
+                else f"{len(ex['missing'])} line(s) missing, {len(ex['out_of_order'])} out of order in the extracted text")
+        except Exception as e:  # noqa: BLE001
+            add("ATS reads every line, in order", False, f"Couldn't render the PDF ({e.__class__.__name__})")
+    heads = [s_["heading"] for s_ in content.get("sections", []) if s_.get("entries") or s_.get("skills") or s_.get("lines")]
+    odd = [h for h in heads if h not in ALL_ACCEPTED]
+    add("Standard section headings", not odd, "All standard." if not odd else "Non-standard: " + ", ".join(odd), "warn")
+    c = content.get("contact", {})
+    miss = [k for k in ("name", "email", "phone", "location") if not c.get(k)]
+    add("Contact details with location", not miss, "Name, email, phone and location present." if not miss
+        else "Missing: " + ", ".join(miss), "warn" if miss == ["phone"] else "fail")
+    ct = core_title((job or {}).get("title") or "")
+    if ct:
+        where = ("headline" if content.get("headline") and title_in(content["headline"], ct) else "an entry title")
+        add("Posting's exact job title on the page", title_in(text, ct),
+            f"“{ct}” appears in {where}." if title_in(text, ct) else f"“{ct}” isn't on the page. Recruiters and ATS search by title.")
+    kr = keyword_report(content, parsed, tex)
+    if kr["essential_supportable"]:
+        gap = [r["term"] for r in kr["rows"] if r["essential"] and r["status"] == "available"]
+        add("Required skills you have are on the page", not gap,
+            f"{kr['essential_covered']}/{kr['essential_supportable']} required skills your master supports." +
+            (" Not used: " + ", ".join(gap) if gap else ""), "warn")
+    top = kr.get("top_terms") or []
+    if top:
+        thin = [f"{t['term']} ({t['count']}×)" for t in top if t["count"] < 2]
+        add("Top posting skills appear 2–3 times", not thin,
+            "Each appears in Skills and in a bullet." if not thin else "Only once: " + ", ".join(thin) + ". Show them in use in a bullet.",
+            "warn")
+    pairs = acronym_pairs((job or {}).get("description") or "", text)
+    if pairs:
+        bad = [f"{p_['acronym']} / {p_['full']}" for p_ in pairs if not p_["ok"]]
+        add("Acronyms written both ways", not bad, "Both forms present." if not bad else "Add the other form of: " + ", ".join(bad),
+            "warn")
+    bullets = [(s_, e, b) for s_, e, b in shown_bullets(content) if s_["kind"] in ("experience", "projects", "leadership")]
+    if bullets:
+        with_num = [b for _, _, b in bullets if has_metric(b["text"])]
+        add("Bullets show a number or scale", len(with_num) >= 0.7 * len(bullets),
+            f"{len(with_num)}/{len(bullets)} bullets carry a number from your master.", "warn")
+        weak = [b["text"][:50] for _, _, b in bullets if any(n["code"] in ("weak_opener", "no_action_verb") for n in b.get("notes", []))]
+        add("Every bullet starts with a strong verb", not weak, "Builder verbs throughout." if not weak else "Check: " + "; ".join(weak), "warn")
+        verbs = page_verb_notes(content)
+        add("Opening verbs vary", not verbs, "No verb opens more than two bullets." if not verbs else " ".join(verbs), "warn")
+        ragged = [b for _, _, b in bullets if any(n["code"] in ("widow", "too_long") for n in b.get("notes", []))]
+        add("Bullets end near the margin (1 or 2 full lines)", not ragged,
+            "Clean text blocks." if not ragged else f"{len(ragged)} bullet(s) leave white space or run long. Use “Polish”.", "warn")
+        over = []
+        for s_ in content.get("sections", []):
+            n_inc = 0
+            for e in s_.get("entries", []) or []:
+                on = sum(1 for b in e["bullets"] if b.get("include")) if e.get("include", True) else 0
+                cap = entry_cap(s_["kind"], n_inc)
+                if cap and on > cap:
+                    over.append(f"{e.get('title')} ({on})")
+                n_inc += 1 if on else 0
+        add("2–3 bullets per entry (4 for the top role)", not over, "Within limits." if not over else "Too many: " + ", ".join(over), "warn")
+    for s_ in content.get("sections", []):
+        for e in s_.get("entries", []) or []:
+            for b in e["bullets"]:
+                cs = _courses(b["text"]) if b.get("include") else None
+                if cs:
+                    add("Coursework short and relevant", len(cs) <= 6, f"{len(cs)} course(s) listed.", "warn")
+    est = [(e.get("title"), n) for _, e, b in shown_bullets(content) for n in (b.get("estimated") or [])]
+    if est:
+        add("Estimated numbers you must be able to defend", False,
+            "Not in your master: " + "; ".join(f"{n} ({t})" for t, n in est)
+            + ". Keep them only if you can explain how you'd measure them in an interview.", "warn")
+    refused = len((content.get("ai") or {}).get("rejected") or [])
+    unlinked = [b for _, _, b in shown_bullets(content) if not b.get("fact_ids") and not b.get("sources")]
+    add("Every claim traces to your master", not unlinked,
+        ("All bullets cite your master." if not unlinked else f"{len(unlinked)} bullet(s) not linked to your master.")
+        + (f" {refused} AI suggestion(s) were refused and reverted." if refused else ""))
+    fname = resume_filename(c.get("name") or "", (job or {}).get("title") or "")
+    add("Upload file name", True, fname)
+    ok = sum(1 for i in items if i["status"] == "ok")
+    return {"items": items, "ok": ok, "total": len(items), "ats_text": ats_text, "filename": fname, "extracted_ok": extracted_ok}
 
 
 # ---------------------------------------------------------------------------
@@ -923,15 +1314,21 @@ def keyword_report(content: dict, parsed: dict, tex: dict | None) -> dict:
                 master_text += g["items"]
     in_master = set(find_terms("\n".join(master_text), strict=False))
     rows = []
+    page_text = "\n".join(resume_lines(content))
     for canon, surface in jd.items():
         status = "covered" if canon in have else ("available" if canon in in_master else "missing")
-        rows.append({"term": term_display(canon, jd), "essential": canon in ess, "status": status})
+        rows.append({"term": term_display(canon, jd), "canon": canon, "essential": canon in ess, "status": status,
+                     "count": count_term(page_text, canon) if status == "covered" else 0})
     rows.sort(key=lambda r: ({"covered": 1, "available": 0, "missing": 2}[r["status"]], not r["essential"], r["term"].lower()))
     total = [r for r in rows if r["status"] != "missing"]
     covered = [r for r in total if r["status"] == "covered"]
     ess_total = [r for r in total if r["essential"]]
     ess_cov = [r for r in ess_total if r["status"] == "covered"]
-    return {"rows": rows, "covered": len(covered), "supportable": len(total),
+    BROADISH = {"data analysis", "data visualization", "research", "testing", "cloud", "collaboration", "communication",
+                "problem solving", "analytical", "leadership"}
+    ranked = ([r for r in total if r["essential"]] + [r for r in total if not r["essential"]])
+    top_terms = [r for r in ranked if r["canon"] not in BROADISH][:5]
+    return {"rows": rows, "covered": len(covered), "supportable": len(total), "top_terms": top_terms,
             "essential_covered": len(ess_cov), "essential_supportable": len(ess_total),
             "missing": [r["term"] for r in rows if r["status"] == "missing"]}
 
@@ -962,8 +1359,13 @@ def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: st
     parsed = jload(job["parsed"], {})
     avoid = get_preferences(db)["avoid_words"]
     plan = plan or heuristic_plan(tex, parsed)
+    if not plan.get("headline") and not any(title_in(t, core_title(job["title"] or "")) for t in master_titles(tex)):
+        plan["headline"] = default_headline(tex, parsed, job["title"] or "")
     content, changes = plan_to_content(tex, plan, _contact(db, tex), avoid, master["id"])
     content["job_id"] = job["id"]
+    changes += expand_skill_acronyms(content, job["description"] or "")
+    content["meta"] = {"job_title": core_title(job["title"] or ""), "company": job["company"] or "",
+                       "keywords": [i["text"] for s in content["sections"] for g in s.get("skills", []) or [] for i in g["items"]][:12]}
     content, fit_changes = fit_tex(content, page_target(cfg))
     if polish_fn:
         content, more = polish(content, tex, avoid, polish_fn, page_target(cfg))
@@ -1019,12 +1421,44 @@ def repolish_version(db: DB, cfg, app_id: int, reply: str | None = None, ask=Non
     return save_version(db, app_id, content, kept + ch + fit_ch, "AI polish")
 
 
+def apply_title_suggestion(db: DB, cfg, app_id: int, idx: int) -> int | None:
+    """Use one of Claude's title suggestions on this application's resume (you chose it; the master is unchanged)."""
+    from .tailor import current_version, save_version
+    cur = current_version(db, app_id)
+    if not cur:
+        return None
+    content = cur["content"]
+    subs = (content.get("ai") or {}).get("title_suggestions") or []
+    if not 0 <= idx < len(subs):
+        return None
+    sug = subs[idx]
+    for s in content["sections"]:
+        for e in s.get("entries", []) or []:
+            if (e.get("tex") or {}).get("id") == sug["id"]:
+                before = e["title"]
+                e["title"] = sug["title"]
+                sug["applied"] = True
+                extra = []
+                jt = (content.get("meta") or {}).get("job_title") or ""
+                if content.get("headline") and jt and title_in(sug["title"], jt):
+                    extra.append({"type": "headline", "before": content.pop("headline"), "after": "",
+                                  "reason": "The posting's title is now in an entry title, so the headline line isn't needed."})
+                content, fit_ch = fit_tex(content, page_target(cfg))
+                kept = [c for c in cur["changes"] if c.get("type") not in ("fit_cut", "fit_incomplete", "heading_trimmed")]
+                ch = {"type": "title_change", "where": e.get("org") or "", "before": before, "after": sug["title"],
+                      "reason": "Chosen by you for this posting" + (f": {sug['why']}" if sug.get("why") else ".")
+                                + " Make sure you can explain it if a background check shows your official title."}
+                return save_version(db, app_id, content, kept + [ch] + extra + fit_ch, "title change")
+    return None
+
+
 def ingest_reply(db: DB, cfg, app_id: int, reply: str, source: str) -> dict:
     from .profile import current_master, get_preferences
     tex = master_tex(current_master(db))
     if not tex:
         raise TailorTexError("Upload your master resume as a .tex file to use AI tailoring.")
-    plan = validate_plan(tex, parse_reply(reply), get_preferences(db)["avoid_words"])
+    job = db.one("SELECT j.title FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", app_id)
+    plan = validate_plan(tex, parse_reply(reply), get_preferences(db)["avoid_words"], job["title"] or "")
     plan["source"] = source
     vid = build_version(db, cfg, app_id, plan, origin=f"AI tailor ({source})")
     n = sum(len(pe["bullets"]) for pe in plan["entries"])
@@ -1060,7 +1494,8 @@ def tailor_with(db: DB, cfg, app_id: int, ask, source: str) -> dict:
     if not tex:
         raise TailorTexError("Upload your master resume as a .tex file to use AI tailoring.")
     reply = ask(build_prompt(db, cfg, app_id))
-    plan = validate_plan(tex, parse_reply(reply), get_preferences(db)["avoid_words"])
+    job = db.one("SELECT j.title FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", app_id)
+    plan = validate_plan(tex, parse_reply(reply), get_preferences(db)["avoid_words"], job["title"] or "")
     plan["source"] = source
     vid = build_version(db, cfg, app_id, plan, origin=f"AI tailor ({source})", polish_fn=ask)
     return {"version_id": vid, "bullets": sum(len(pe["bullets"]) for pe in plan["entries"]), "rejected": len(plan["rejected"])}

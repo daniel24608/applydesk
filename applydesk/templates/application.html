@@ -74,6 +74,22 @@
         </div>
         {% if tx.content_tex and not tx.engine %}<div class="note warn">No LaTeX engine found, so this preview approximates your template and page fitting is approximate.
           Install TeX Live, MacTeX, MiKTeX or tectonic (or set APPLYDESK_LATEX_CMD), or compile the downloaded .tex in Overleaf.</div>{% endif %}
+        {% if tx.ready %}
+          <details class="readiness" open><summary><strong>ATS &amp; recruiter checklist: {{ tx.ready.ok }}/{{ tx.ready.total }} passing</strong></summary>
+            {% for i in tx.ready['items'] %}<div class="check {{ 'ok' if i.status == 'ok' else 'soft' if i.status == 'warn' else 'bad' }}">
+              <span class="icon">{{ '✓' if i.status == 'ok' else '!' if i.status == 'warn' else '✗' }}</span>
+              <span><strong>{{ i.label }}</strong> <span class="muted small">— {{ i.detail }}</span></span></div>{% endfor %}
+            <details><summary class="small">What an ATS reads from this PDF (plain text, in order)</summary>
+              <pre class="ats-text">{{ tx.ready.ats_text }}</pre></details>
+          </details>
+        {% endif %}
+        {% if ver.content.headline %}<div class="note info">Headline under your name: <strong>{{ ver.content.headline }}</strong> (puts the posting's exact title on the page).</div>{% endif %}
+        {% if ai_meta.title_suggestions %}<div class="note info"><strong>Title suggestions</strong> (your call; they change this resume only, not your master):
+          {% for t in ai_meta.title_suggestions %}<form method="post" action="{{ url_for('main.app_tailor', aid=app.id) }}" class="row" style="margin:4px 0">{{ csrf() }}
+            <span>{{ t.org }}: <del>{{ t.current }}</del> → <strong>{{ t.title }}</strong> <span class="small muted">{{ t.why }}</span></span>
+            <input type="hidden" name="idx" value="{{ loop.index0 }}">
+            {% if t.applied %}<span class="badge ok">applied</span>{% else %}<button class="secondary" name="action" value="apply_title">Use this title</button>{% endif %}
+          </form>{% endfor %}</div>{% endif %}
         {% if ai_meta.summary %}<p><strong>Angle:</strong> {{ ai_meta.summary }}</p>{% endif %}
         {% for n in ai_meta.notes or [] %}<div class="note info">{{ n }}</div>{% endfor %}
         {% for n in ai_meta.verb_notes or [] %}<div class="note warn">{{ n }}</div>{% endfor %}
@@ -147,6 +163,7 @@
                     {% if b.added %}<span class="badge info">from profile</span>{% endif %}{% if b.edited %}<span class="badge warn">edited by you</span>{% endif %}
                     {% if b.why and not b.reverted %}<span class="badge info" title="{{ b.why }}">AI wording</span>{% endif %}
                     {% if b.reverted %}<span class="badge warn">AI wording refused, master kept</span>{% endif %}
+                    {% for n in b.estimated or [] %}<span class="badge warn" title="Not in your master. Keep it only if you can explain how you'd measure it.">estimated: {{ n }} (be ready to defend)</span>{% endfor %}
                     {% if b.unused %}<span class="badge">not selected</span>{% endif %}
                     {% if b.lines %}<span class="small muted">{{ b.lines }} line{{ '' if b.lines == 1 else 's' }} in PDF</span>{% endif %}
                     {% if b.responsibility %}<span class="badge">responsibility</span>{% endif %}
