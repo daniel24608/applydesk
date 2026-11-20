@@ -800,9 +800,10 @@ def _serif_fonts():
 def fallback_pdf(content: dict, path: Path) -> Path:
     """Approximate the Jake template (serif, small-caps headings with a rule, right-aligned dates)
     with reportlab, for when no LaTeX engine is installed. Page fitting with it is approximate."""
-    from xml.sax.saxutils import escape
+    from xml.sax.saxutils import escape, unescape
 
     from reportlab.lib.pagesizes import letter
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
     from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -841,7 +842,14 @@ def fallback_pdf(content: dict, path: Path) -> Path:
         return "".join(f"<font size='13'>{escape(w[0])}</font><font size='10'>{escape(w[1:].upper())}</font> " for w in t.split())
 
     def row(l, r, ls, rs):
-        tb = Table([[Paragraph(l, ls), Paragraph(r, rs)]], colWidths=[W * 0.72 - 0.15 * inch, W * 0.28])
+        # Like the template's tabular*: the right column (dates/location) takes only the width its text
+        # needs and the left side gets the rest, so a long project heading doesn't wrap into a phantom column.
+        avail = W - 0.15 * inch
+        if not r:
+            tb = Table([[Paragraph(l, ls)]], colWidths=[avail])
+        else:
+            rw = min(stringWidth(unescape(r), rs.fontName, rs.fontSize) + 2, W * 0.4)
+            tb = Table([[Paragraph(l, ls), Paragraph(r, rs)]], colWidths=[avail - rw, rw])
         tb.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                                 ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
         tb.hAlign = "RIGHT"
