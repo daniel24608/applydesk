@@ -108,9 +108,9 @@
         </form>
         <span class="small muted">{% if ai.claude_code.available %}Runs Claude Code on this computer with your login.{% else %}{{ ai.claude_code.detail }}{% endif %}</span>
       </div>
-      <details {{ 'open' if not ai.claude_code.available and not ai.pending }}><summary>Or use Cowork / claude.ai (copy-paste)</summary>
+      <details open><summary><strong>Copy-paste into Claude</strong> (Cowork or claude.ai)</summary>
         <ol class="small">
-          <li>Copy this prompt and paste it into a new Cowork or claude.ai chat.</li>
+          <li>Click <em>Copy prompt</em> and paste it into a new Cowork or claude.ai chat. It already contains your bullets, their facts and the job's requirements.</li>
           <li>Paste Claude's whole reply below and click <em>Check reply</em>.</li>
         </ol>
         <div class="copybox"><button class="copy secondary" data-target="ai-prompt" type="button">Copy prompt</button>
