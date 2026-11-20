@@ -291,3 +291,18 @@ def test_fit_button_over_http(cfg, tmp_path):
     r = c.post(f"/applications/{aid}/resume", data={"action": "fit", "page_target": "1"}, follow_redirects=True)
     page = r.data.decode()
     assert "target 1" in page and "set by you" in page and "left out to fit page limit" in page
+
+
+def test_docx_export_with_section_after_skills(tmp_path):
+    """Regression: a section after Technical Skills (e.g. Activities) crashed the DOCX export."""
+    from applydesk.render import presentation_check, resume_docx
+    c = long_content(n_projects=1, bullets=2)
+    c["sections"].append({"heading": "Technical Skills", "kind": "skills",
+                          "skills": [{"label": "Languages", "items": [{"text": "Python", "fact_ids": []}]}]})
+    c["sections"].append({"heading": "Activities", "kind": "leadership",
+                          "entries": [_entry("Member", "Fictional Data Club", 1, lambda i: 0, "leadership")]})
+    for layout in ("standard", "compact"):
+        c["layout"] = {"name": layout}
+        resume_docx(c, tmp_path / f"r-{layout}.docx")
+    pdf = resume_pdf(c, tmp_path / "r.pdf")
+    assert presentation_check(c, pdf, tmp_path / "r-compact.docx")["checks"]

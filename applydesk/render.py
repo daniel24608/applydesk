@@ -157,20 +157,20 @@ def resume_docx(content: dict, path: Path) -> Path:
 
     c = content.get("contact", {})
     lay = layout_of(content)
-    sp = lay["space"]
+    gap = lay["space"]  # spacing factor (not "sp": that name is used for the skills paragraph below)
     d = _docx_base(f"Resume — {c.get('name', '')}", lay)
     p = d.add_paragraph()
     r = p.add_run(c.get("name", ""))
     r.bold = True
     r.font.size = Pt(16)
     p.paragraph_format.space_after = Pt(0)
-    d.add_paragraph(contact_line(c)).paragraph_format.space_after = Pt(6 * sp)
+    d.add_paragraph(contact_line(c)).paragraph_format.space_after = Pt(6 * gap)
     text_width = 8.5 - 2 * lay["side_in"]
 
     def heading(text):
         hp = d.add_paragraph()
-        hp.paragraph_format.space_before = Pt(8 * sp)
-        hp.paragraph_format.space_after = Pt(2 * sp)
+        hp.paragraph_format.space_before = Pt(8 * gap)
+        hp.paragraph_format.space_after = Pt(2 * gap)
         hr = hp.add_run(text.upper())
         hr.bold = True
         hr.font.size = Pt(11)
@@ -199,7 +199,7 @@ def resume_docx(content: dict, path: Path) -> Path:
                 continue
             left, dates = entry_header(e)
             ep = d.add_paragraph()
-            ep.paragraph_format.space_before = Pt(4 * sp)
+            ep.paragraph_format.space_before = Pt(4 * gap)
             ep.paragraph_format.tab_stops.add_tab_stop(Inches(text_width), WD_TAB_ALIGNMENT.RIGHT)
             er = ep.add_run(left)
             er.bold = True
