@@ -196,6 +196,7 @@ def _form(content, restore_entry=None):
 
 def test_tailor_fits_long_master_and_restore_invalidates_approval(db, cfg, tmp_path):
     from applydesk import profile as P
+    cfg.page_target = None  # APPLYDESK_PAGE_TARGET=master: fit to the master's own page count
     from conftest import add_senior_job, confirm_everything
     P.import_master_resume(db, cfg.files_dir, _long_master(tmp_path), "long_resume.txt")
     confirm_everything(db)
@@ -243,6 +244,7 @@ def test_tailor_fits_long_master_and_restore_invalidates_approval(db, cfg, tmp_p
 
 def test_refit_starts_clean_and_respects_your_choices(db, cfg, tmp_path):
     from applydesk import profile as P
+    cfg.page_target = None  # fit to the master's page count (2) first
     from conftest import add_senior_job, confirm_everything
     P.import_master_resume(db, cfg.files_dir, _long_master(tmp_path), "long_resume.txt")
     confirm_everything(db)
@@ -277,6 +279,7 @@ def test_refit_starts_clean_and_respects_your_choices(db, cfg, tmp_path):
 
 def test_fit_button_over_http(cfg, tmp_path):
     from applydesk import create_app
+    cfg.page_target = None  # fit to the master's page count (2) first
     app = create_app(cfg)
     c = app.test_client()
     with open(_long_master(tmp_path), "rb") as f:

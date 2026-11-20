@@ -29,7 +29,7 @@ Then open **Profile** and confirm the parsed facts. Open **Jobs → Senior Data 
 **Run the verification suite:**
 
 ```bash
-python -m pytest -q          # 62 tests, all fictional data, no network
+python -m pytest -q          # 99 tests, all fictional data, no network (LaTeX tests skip without a TeX engine)
 ```
 
 Optional integrations are configured by copying `.env.example` to `.env`, which is git-ignored.
@@ -39,7 +39,7 @@ Optional integrations are configured by copying `.env.example` to `.env`, which 
 ## The workflow
 
 ### 1. Profile and preferences
-- **Upload your master resume** (DOCX, PDF, TXT or MD). The original file is stored untouched as the source of truth. Tailored versions are saved separately, per application.
+- **Upload your master resume** (.tex recommended; also DOCX, PDF, TXT or MD). The original file is stored untouched as the source of truth. Tailored versions are saved separately, per application.
 - Every experience entry, bullet, skill and summary parsed from it arrives as **pending**. You review, edit and **confirm** them on the Profile page. Only confirmed facts are ever used.
 - **Uploading a newer resume replaces the previous one** (default):
   - Entries and facts that aren't in the new file are removed from your profile and no longer count toward fit. One click restores them.
@@ -58,7 +58,46 @@ Optional integrations are configured by copying `.env.example` to `.env`, which 
 - Each posting is analyzed into **essential** and **preferred** qualifications, **eligibility and location requirements** (work authorization, sponsorship, on-site days, clearance, travel and so on), responsibilities and the employer's terminology.
 - The **job-fit assessment** ranks jobs using your confirmed facts and preferences. It shows the strongest matches with linked evidence, material gaps, and unresolved questions. Deal-breakers rank a job last. This assessment is kept **separate from the ATS check**.
 
-### 3. Tailored resume (rubric applied to every application)
+### 3. Tailored resume from a LaTeX master (recommended)
+
+Upload your master as a **.tex** file written with Jake's resume template macros (`\resumeSubheading`, `\resumeProjectHeading`, `\resumeItem`). Each application then gets a **one-page resume in your own template**, previewed on the review screen as the exact PDF that will be attached.
+
+**What ApplyDesk reads from your master**
+- Every entry and primary bullet.
+- Alternate wordings kept as comments inside an entry: `% \resumeItem{...}`, or a labelled block such as `% SWE variant:` followed by indented `%   ...` lines.
+- Heading and stack variants (`% Title variants:`, `% Other titles used: A; B`, `% Other stack used: ...`).
+- Notes: any other comment, plus the comment block at the top of the file (your tailoring guide).
+- **Blocked material.** Commented lines under a comment containing *RETIRED*, *don't use*, *not measured* or *target numbers* are never offered, and numbers that appear only there are refused.
+
+These entries and wordings are confirmed on import, because you wrote the file as your source of truth.
+
+**Tailor with Claude** (Claude Code on this computer, an API key, or copy-paste into Cowork/claude.ai). Claude gets the full posting, your master and your notes, plus the rubric:
+- relevance-first selection;
+- the posting's exact terminology where your master supports it;
+- action verb + what you did + measurable result (XYZ form);
+- bullets that fill exactly one or two lines;
+- varied opening verbs;
+- no filler or first person.
+
+It returns a plan with each bullet's sources and a page-wide rank. Code then checks every bullet against the master wording it cites. A bullet is refused and reverts to your wording if it:
+- adds a number, tool or skill that isn't in its sources;
+- uses a retired number;
+- claims leadership the sources don't state;
+- drops team attribution;
+- uses an avoid-listed word.
+
+Titles, organizations and dates never change, except to heading variants your master lists. Skills and coursework can only be reordered or trimmed from the master.
+
+**Fitting.** The resume is compiled with **your preamble** (pdflatex, tectonic, xelatex or lualatex; set `APPLYDESK_LATEX_CMD` to choose). The lowest-ranked bullets are left out until it fits the page target (`APPLYDESK_PAGE_TARGET`, default 1). A project left with a single bullet is dropped rather than shown thin.
+
+**Polish.** The compiled PDF is measured. A project heading that runs past the margin is shortened. Bullets whose last line is nearly empty, or that run to three lines, get one more Claude pass that rewrites only those bullets, under the same checks. The review screen shows:
+- pages and how full the page is;
+- keyword coverage: terms used, terms your master supports but the resume doesn't use, and terms you can't claim (never added);
+- Claude's angle and notes, and every refused suggestion.
+
+Download the PDF or the `.tex`. The `.tex` compiles the same in Overleaf. **Rebuild without AI** picks your master's own bullets by keyword relevance. Without a LaTeX engine, the preview approximates your template and says so.
+
+### 3b. Tailored resume from DOCX/PDF/TXT (rubric applied to every application)
 | Criterion | What ApplyDesk does |
 |---|---|
 | ATS match | Orders evidence for required qualifications first. Uses the employer's word only when it's a true synonym (Postgres → PostgreSQL, or equivalences you confirm). Standard headings, single-column text layout. Runs a benchmark if one is connected and re-tests after accurate revisions. Otherwise shows a manual assessment marked **Unverified**. |
@@ -70,7 +109,7 @@ Optional integrations are configured by copying `.env.example` to `.env`, which 
 
 Every bullet, skill and summary **links to the confirmed fact** it came from, and you can hover to see the fact. Facts that aren't confirmed are left out and listed. If you edit a bullet and add a number that isn't in the linked fact, it's flagged, and you can save the edit as a new fact to confirm.
 
-**Page length.** The tailored PDF is fitted to your master resume's page count (read from the PDF, or from Word's saved page count for a DOCX; 2 pages if it can't be read). Fitting never rewrites anything. It only leaves content out, in this order:
+**Page length.** The tailored PDF is fitted to one page by default (`APPLYDESK_PAGE_TARGET`). Set it to `master` to use your master's page count instead (read from the PDF, or from Word's saved page count for a DOCX; 2 pages if it can't be read). Fitting never rewrites anything. It only leaves content out, in this order:
 
 1. Bullets with no overlap with the posting's requirements, project and activity bullets before work experience.
 2. If that isn't enough, a compact layout (0.6 in sides, 0.55 in top/bottom, tighter spacing). Body text stays 10.5 pt and margins never go below 0.5 in.
@@ -173,7 +212,8 @@ A keyword with no confirmed evidence is **never added**. It stays as a remaining
   - Two-column PDFs get a warning. Upload a single-column version if you can.
   - If a PDF won't import, ApplyDesk says whether the file has no text (scanned) or the PDF libraries failed, and it never changes your profile. Run `python scripts/diagnose_pdf.py your_resume.pdf` to see your Python and library versions and what each PDF reader extracts.
 - Fit scores and the manual ATS estimate are heuristics to help you prioritize. They aren't predictions of hiring outcomes.
-- Page fitting measures the exported PDF, which uses a sans-serif font (Liberation Sans/Arial/Helvetica), not your master's font. A LaTeX master and the tailored export can paginate a little differently, and the DOCX export may differ from the PDF by a few lines.
+- For DOCX/PDF/TXT masters, page fitting measures ApplyDesk's own sans-serif export, not your master's font. For a LaTeX master it measures the PDF compiled from your own template, so what you see is what gets attached. The DOCX export always uses ApplyDesk's plain layout.
+- LaTeX masters must use Jake's resume template macros. Other templates are refused with a message; upload a PDF of them instead.
 - There's no automated form filling on employer portals. That's deliberate: you stay in the employer's normal flow.
 
 ## Project layout
@@ -181,6 +221,8 @@ A keyword with no confirmed evidence is **never added**. It stays as a remaining
 applydesk/
   profile.py        master resume import, facts, answers, preferences
   resume_parser.py  DOCX/PDF/TXT → sections, entries, bullets
+  texresume.py      LaTeX master: parse (alternates, variants, notes, retired), render in your template, compile, measure
+  textailor.py      AI tailoring of a LaTeX master: prompt, fact checks, one-page fit, polish, keyword coverage
   jd.py, jobs.py    posting analysis, import (paste/URL/feeds), dedupe
   fit.py            fit assessment (separate from ATS)
   rubric.py, tailor.py  rubric checks, tailoring, fact links, questions

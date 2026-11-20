@@ -50,6 +50,8 @@ def create_app(config: Config | None = None) -> Flask:
     cfg = config or Config()
     cfg.ensure_dirs()
     configure_logging()
+    from .texresume import configure as configure_latex
+    configure_latex(cfg.latex_cmd, cfg.data_dir / "texcache")
     app = Flask(__name__)
     app.config["APPLYDESK"] = cfg
     app.config["SECRET_KEY"] = cfg.secret_key()

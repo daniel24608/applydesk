@@ -57,6 +57,11 @@ class Config:
 
         self.http_timeout = int(env.get("APPLYDESK_HTTP_TIMEOUT", "15"))
         self.max_bullets_per_entry = int(env.get("APPLYDESK_MAX_BULLETS", "6"))
+        # Tailored resumes are fitted to this many pages (1 by default). "master" uses your master's page count.
+        raw_pages = env.get("APPLYDESK_PAGE_TARGET", "1").strip().lower()
+        self.page_target = None if raw_pages == "master" else max(1, int(raw_pages)) if raw_pages.isdigit() else 1
+        # LaTeX command for .tex masters; empty = first of pdflatex, tectonic, xelatex, lualatex on PATH.
+        self.latex_cmd = env.get("APPLYDESK_LATEX_CMD", "").strip() or None
         self.testing = False
         for k, v in overrides.items():
             setattr(self, k, v)
