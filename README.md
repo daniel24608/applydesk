@@ -95,7 +95,7 @@ It returns a plan with each bullet's sources and a page-wide rank. Code then che
 - the ATS reads every line in order (the plain text it extracts is shown);
 - standard headings, and contact details with location;
 - the posting's exact title on the page;
-- required skills you have are on the page, and the top posting skills appear 2–3 times;
+- required skills you have are on the page, and the top posting skills appear 2–3 times (everyday tools like Git and Linux only need to be in Skills);
 - acronyms written both ways (an Amazon Web Services (AWS) skill is expanded automatically);
 - bullets with numbers and strong, varied verbs;
 - 2–3 bullets per entry (4 for the top role);

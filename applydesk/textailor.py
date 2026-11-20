@@ -238,7 +238,7 @@ SELECTION (halo effect: the strongest, most relevant evidence goes where it's se
 ATS KEYWORDS
 4. Exact job title: the posting's title is "{core_title}". {title_rule}
 5. Mirror the posting's exact wording for skills, tools and concepts when the sources support it (posting says "model serving", source says "served via FastAPI" -> "model serving via FastAPI").
-6. Each of the posting's top 5 skills that the master supports should appear 2-3 times on the page: in Skills AND in at least one bullet that shows it in use. Skills are the index; bullets are the proof.
+6. Each of the posting's top 5 skills that the master supports should appear 2-3 times on the page: in Skills AND in at least one bullet that shows it in use. Skills are the index; bullets are the proof. Exception: everyday tools every engineer uses (Git, Linux, Bash, Jira) belong in Skills only. Never write them into bullets or suggest adding them.
 7. Acronyms: when the posting uses a term that has an acronym, write the full form with the acronym in parentheses the first time it appears on the page, then just the acronym: "machine learning (ML)", "Amazon Web Services (AWS)", "continuous integration/continuous deployment (CI/CD)", "natural language processing (NLP)", "large language models (LLMs)".
 8. Never stuff keywords or list a skill the master doesn't show. A required skill the master can't support goes in keywords_missing.
 
@@ -1299,6 +1299,10 @@ def readiness(content: dict, job: dict, parsed: dict, tex: dict | None) -> dict:
 # Keyword coverage (ATS)
 # ---------------------------------------------------------------------------
 
+# Tools every engineer uses: listing them in Skills is enough; nobody expects a bullet proving them.
+BASELINE_TOOLS = {"git", "linux", "bash", "jira", "confluence"}
+
+
 def keyword_report(content: dict, parsed: dict, tex: dict | None) -> dict:
     from .render import resume_lines
     from .jd import term_display
@@ -1324,7 +1328,7 @@ def keyword_report(content: dict, parsed: dict, tex: dict | None) -> dict:
     covered = [r for r in total if r["status"] == "covered"]
     ess_total = [r for r in total if r["essential"]]
     ess_cov = [r for r in ess_total if r["status"] == "covered"]
-    BROADISH = {"data analysis", "data visualization", "research", "testing", "cloud", "collaboration", "communication",
+    BROADISH = BASELINE_TOOLS | {"data analysis", "data visualization", "research", "testing", "cloud", "collaboration", "communication",
                 "problem solving", "analytical", "leadership"}
     ranked = ([r for r in total if r["essential"]] + [r for r in total if not r["essential"]])
     top_terms = [r for r in ranked if r["canon"] not in BROADISH][:5]

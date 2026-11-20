@@ -401,3 +401,14 @@ def test_implied_terms_allow_accurate_mirroring():
     src = ["Cut entry time by owning a Python extraction pipeline from PyTorch training to a production FastAPI service"]
     assert TX.grounding("Built a Python data pipeline and REST API for machine learning inference", src, "", []) == []
     assert TX.grounding("Built a Kubernetes data pipeline", src, "", [])  # still refuses tools the sources don't show
+
+
+def test_everyday_tools_are_skills_only():
+    content = {"contact": {}, "sections": [
+        {"heading": "Technical Skills", "kind": "skills", "skills": [{"label": "Tools", "items": [
+            {"text": "Git", "fact_ids": []}, {"text": "Linux", "fact_ids": []}, {"text": "Docker", "fact_ids": []}]}]}]}
+    parsed = {"terms": {"git": "Git", "linux": "Linux", "docker": "Docker"}, "essential_terms": ["git", "linux", "docker"]}
+    kr = TX.keyword_report(content, parsed, None)
+    assert kr["covered"] == 3  # listed in Skills, so they count as covered
+    assert [t["canon"] for t in kr["top_terms"]] == ["docker"]  # but only Docker needs to show up in a bullet too
+    assert "Git, Linux, Bash, Jira" in TX.RULES
