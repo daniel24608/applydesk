@@ -15,7 +15,7 @@
   {{ fit_badge(fit) }} <span class="badge">Fit {{ fit.score }}</span>
 </div>
 <nav class="subnav">
-  {% for a, l in [('fit','Fit'),('resume','Resume'),('changes','Changes'),('questions','Questions'),('ats','ATS'),('rubric','Rubric'),('cover','Cover letter'),('answers','Screening answers'),('destination','Destination'),('checklist','Checklist & approval'),('submit','Submit'),('tracking','Tracking'),('messages','Messages')] %}
+  {% for a, l in [('fit','Fit'),('resume','Resume'),('ai','AI rewrites'),('changes','Changes'),('questions','Questions'),('ats','ATS'),('rubric','Rubric'),('cover','Cover letter'),('answers','Screening answers'),('destination','Destination'),('checklist','Checklist & approval'),('submit','Submit'),('tracking','Tracking'),('messages','Messages')] %}
     <a href="#{{ a }}">{{ l }}</a>{% endfor %}
 </nav>
 
@@ -31,6 +31,7 @@
     <!-- RESUME -->
     <div class="card" id="resume">
       <div class="row"><h2 style="margin:0">Tailored resume — v{{ ver.version }}</h2><span class="small muted">({{ ver.origin }}, {{ ver.created_at|dt }})</span><span class="spacer"></span>
+        <a class="btn secondary" href="#ai">AI rewrites</a>
         <a class="btn secondary" href="{{ url_for('main.app_file', aid=app.id, which='resume') }}">Download {{ app.resume_format|upper }}</a></div>
       <p class="small muted">Every item links to the confirmed fact it came from (hover a fact number to see it). Edit wording freely — numbers that aren't in the linked fact are flagged. Saving creates a new version and clears any approval.</p>
       {% set pf = ver.content.page_fit %}

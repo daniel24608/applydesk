@@ -207,6 +207,7 @@ def test_paste_flow_over_http_and_no_text_in_logs(cfg, caplog, tmp_path):
     aid = int(c.post(f"/jobs/{jid}/apply").headers["Location"].split("/")[-1].split("#")[0])
     page = c.get(f"/applications/{aid}").data.decode()
     assert "AI rewrites" in page and "Copy prompt" in page and "Check reply" in page
+    assert 'href="#ai"' in page and "ApplyDesk 1.2.0" in page  # reachable from the top menu; version visible
     good = "Presented monthly category findings to store managers"
     page = c.post(f"/applications/{aid}/ai", data={"action": "paste", "reply": reply({"bullet_id": PRESENT, "text": good})},
                   follow_redirects=True).data.decode()

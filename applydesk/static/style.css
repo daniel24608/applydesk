@@ -111,3 +111,4 @@ details > summary { cursor: pointer; color: var(--accent); font-size: .88rem; ma
 .bulkbar { position: sticky; top: 56px; z-index: 6; padding: 10px 14px; }
 .bulkbar form { display: inline; }
 input.sel { margin-right: 6px; vertical-align: middle; }
+.card[id] { scroll-margin-top: 120px; }

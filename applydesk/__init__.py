@@ -10,7 +10,7 @@ from flask import Flask, abort, g, request, session
 from .config import Config
 from .db import DB
 
-__version__ = "1.0.0"
+__version__ = "1.2.0"  # 1.1 page fit, 1.2 AI rewrites
 
 
 class RedactingFilter(logging.Filter):
@@ -80,6 +80,7 @@ def create_app(config: Config | None = None) -> Flask:
         return session["_csrf"]
 
     app.jinja_env.globals["csrf_token"] = csrf_token
+    app.jinja_env.globals["app_version"] = __version__
 
     @app.before_request
     def _csrf():
