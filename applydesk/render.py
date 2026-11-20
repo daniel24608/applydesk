@@ -209,10 +209,10 @@ def resume_docx(content: dict, path: Path) -> Path:
                 if b["include"]:
                     bullet(b["text"])
         for g in s.get("skills", []) or []:
-            sp = d.add_paragraph()
+            kp = d.add_paragraph()  # not `sp`: that's the spacing factor used by later headings
             if g.get("label"):
-                sp.add_run(g["label"] + ": ").bold = True
-            sp.add_run(", ".join(i["text"] for i in g["items"]))
+                kp.add_run(g["label"] + ": ").bold = True
+            kp.add_run(", ".join(i["text"] for i in g["items"]))
         for ln in s.get("lines", []) or []:
             if ln.get("include", True):
                 bullet(ln["text"])
@@ -269,6 +269,9 @@ def _esc(t: str) -> str:
 
 
 def resume_pdf(content: dict, path: Path) -> Path:
+    if content.get("tex"):  # built from a LaTeX master: compile in the master's own template
+        from .texresume import render_pdf
+        return render_pdf(content, path)
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
@@ -418,12 +421,15 @@ def presentation_check(content: dict, pdf_path: Path | None, docx_path: Path | N
         pages = pdf_pages(pdf_path)
         target = (content.get("page_fit") or {}).get("target") or 2
         checks.append({"label": "Length", "ok": pages <= target,
-                       "detail": f"{pages} page(s); target {target} (your master resume's length)" if content.get("page_fit")
+                       "detail": f"{pages} page(s); target {target}" if content.get("page_fit")
                        else f"{pages} page(s)"})
     lines = resume_lines(content)
+    if content.get("tex"):
+        from .texresume import expected_lines
+        tex_lines = expected_lines(content)
     for p in (pdf_path, docx_path):
         if p and p.exists():
-            ex = extraction_check(p, lines)
+            ex = extraction_check(p, tex_lines if content.get("tex") and p.suffix.lower() == ".pdf" else lines)
             checks.append({"label": f"Text extraction order ({ex['format'].upper()})", "ok": ex["ok"],
                            "detail": "All lines extracted in reading order." if ex["ok"]
                            else f"Missing: {len(ex['missing'])}, out of order: {len(ex['out_of_order'])}"})

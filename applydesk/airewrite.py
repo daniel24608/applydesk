@@ -160,7 +160,7 @@ def _leadership_problems(text: str, facts: list[str]) -> list[str]:
     bad = []
     for w in re.findall(r"[a-z]+", text.lower()):
         stems = LEADERSHIP_WORDS.get(w)
-        if stems and not any(st in src for st in stems):
+        if stems and not any(re.search(r"\b" + re.escape(st), src) for st in stems):  # word start: "modeled" isn't "led"
             bad.append(w)
     if bad:
         return [f"claims leadership your facts don't state ({', '.join(sorted(set(bad)))}); describe the work instead"]

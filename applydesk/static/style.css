@@ -111,3 +111,6 @@ details > summary { cursor: pointer; color: var(--accent); font-size: .88rem; ma
 .bulkbar { position: sticky; top: 56px; z-index: 6; padding: 10px 14px; }
 .bulkbar form { display: inline; }
 input.sel { margin-right: 6px; vertical-align: middle; }
+
+.pdf-pages { margin-top: 12px; }
+.pdf-page { display: block; width: 100%; max-width: 850px; margin: 0 auto 10px; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 2px 10px rgba(0,0,0,.08); background: #fff; }

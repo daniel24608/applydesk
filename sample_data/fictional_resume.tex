@@ -1,0 +1,178 @@
+% =====================================================================
+% ROBIN EXAMPLE -- MASTER RESUME (fictional test data)
+% TAILORING GUIDE
+%   Backend roles: Ledger Service first, Queue Simulator project first.
+%   Data roles: Bike Share Analytics first.
+% GAPS TO FILL
+%   - Confirm the 40% figure at Example Logistics is measured.
+% =====================================================================
+
+\documentclass[letterpaper,11pt]{article}
+
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+\usepackage{tabularx}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+\addtolength{\oddsidemargin}{-0.5in}
+\addtolength{\evensidemargin}{-0.5in}
+\addtolength{\textwidth}{1in}
+\addtolength{\topmargin}{-0.5in}
+\addtolength{\textheight}{1.0in}
+\urlstyle{same}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+\titleformat{\section}{
+  \vspace{-4pt}\scshape\raggedright\large
+}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+\pdfgentounicode=1
+
+\newcommand{\resumeItem}[1]{
+  \item\small{#1 \vspace{-2pt}}
+}
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2pt}\item
+  \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
+    \textbf{#1} & #2 \\
+    \textit{\small #3} & \textit{\small #4} \\
+  \end{tabular*}\vspace{-7pt}
+}
+\newcommand{\resumeProjectHeading}[2]{
+  \item
+  \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
+    \small #1 & #2 \\
+  \end{tabular*}\vspace{-7pt}
+}
+\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}[leftmargin=0.20in]}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+
+\begin{document}
+
+\begin{center}
+  \textbf{\Huge \scshape Robin Example} \\ \vspace{1pt}
+  \small
+  (555) 010-0000 $|$
+  \href{mailto:robin@example.com}{robin@example.com} $|$
+  \href{https://github.com/robin-example}{github.com/robin-example} \\
+  Springfield, IL
+\end{center}
+
+% ---------------------------------------------------------------------
+\section{Education}
+\resumeSubHeadingListStart
+  \resumeSubheading
+    {Fictional State University}{Springfield, IL}
+    {B.S. Computer Science}{Expected May 2027}
+    \resumeItemListStart
+      \resumeItem{
+        \textbf{Relevant Coursework:}
+        Data Structures and Algorithms, Operating Systems, Database Systems, Machine Learning,
+        Computer Networks, Linear Algebra, Technical Writing
+      }
+    \resumeItemListEnd
+\resumeSubHeadingListEnd
+
+% ---------------------------------------------------------------------
+\section{Experience}
+\resumeSubHeadingListStart
+
+  \resumeSubheading
+    {Example Logistics Inc.}{Jun 2026 -- Aug 2026}
+    {Software Engineer Intern}{Remote}
+    \resumeItemListStart
+      \resumeItem{
+        Cut invoice reconciliation time by \textbf{40\%} across \textbf{2,000+ shipments/week} by building a
+        \textbf{Python} ledger service with \textbf{PostgreSQL} and \textbf{Docker}.
+      }
+      % Backend variant:
+      %   Cut invoice reconciliation time by \textbf{40\%} across \textbf{2,000+ shipments/week} by owning a
+      %   Python ledger service end to end on PostgreSQL and Docker.
+      \resumeItem{
+        Wrote \textbf{85 unit tests} for the ledger service and added a nightly data-quality check.
+      }
+      % ---- Other wordings ----
+      % \resumeItem{Built a ledger service in Python and PostgreSQL that reconciles \textbf{2,000+} shipments per week.}
+      % RETIRED (don't use): the 55% reconciliation number from the pilot.
+    \resumeItemListEnd
+
+  \resumeSubheading
+    {Campus Library Help Desk}{Sep 2024 -- May 2026}
+    {Student Technician}{Springfield, IL}
+    \resumeItemListStart
+      \resumeItem{Resolved \textbf{30+ tickets/week} for students and staff, documenting fixes in a shared wiki.}
+      % Other titles used: Help Desk Assistant, IT Assistant
+    \resumeItemListEnd
+
+\resumeSubHeadingListEnd
+
+% ---------------------------------------------------------------------
+\section{Projects}
+\resumeSubHeadingListStart
+
+  % Title variants:
+  %   Message Queue Simulator in C++            (systems roles)
+  \resumeProjectHeading
+    {\textbf{Queue Simulator} $|$ \emph{C++17, Multithreading, GoogleTest}}{}
+    \resumeItemListStart
+      \resumeItem{
+        Reached \textbf{1.2M messages/sec} by replacing a mutex queue with a lock-free ring buffer in \textbf{C++17}.
+      }
+      \resumeItem{
+        Verified correctness with \textbf{24 GoogleTest cases} and a randomized stress run under ThreadSanitizer.
+      }
+      % \resumeItem{Built a multithreaded message queue simulator in C++17 with a lock-free ring buffer.}
+    \resumeItemListEnd
+
+  \resumeProjectHeading
+    {\textbf{Bike Share Analytics} $|$ \emph{Python, SQL, pandas}}{}
+    \resumeItemListStart
+      \resumeItem{
+        Modeled \textbf{1.5M trips} in SQL to show weekend demand peaks \textbf{2x} higher near parks.
+      }
+      \resumeItem{Built a pandas dashboard that city staff used to plan station rebalancing.}
+    \resumeItemListEnd
+
+  \resumeProjectHeading
+    {\textbf{Recipe Recommender} $|$ \emph{Python, scikit-learn, Flask}}{}
+    \resumeItemListStart
+      \resumeItem{Served recipe recommendations through a \textbf{Flask} API using \textbf{scikit-learn} nearest neighbors.}
+      % ---- Draft bullets -- TARGET numbers, not measured ----
+      % \resumeItem{Raised click-through by \textbf{25\%} with personalized recommendations.}
+      % Other stack used: Python, PyTorch, Flask
+    \resumeItemListEnd
+
+\resumeSubHeadingListEnd
+
+% ---------------------------------------------------------------------
+\section{Technical Skills}
+\begin{itemize}[leftmargin=0.15in, label={}]
+  \small{\item{
+    \textbf{Languages}{: Python, C++, SQL, Java} \\
+    \textbf{Tools}{: Git, Docker, PostgreSQL, Linux, GoogleTest, pandas, scikit-learn, Flask}
+  }}
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Activities}
+\begin{itemize}[leftmargin=0.15in, label={}]
+  \small{\item{
+    Member, Fictional State Robotics Club \\
+    Volunteer, Springfield Code Night
+  }}
+\end{itemize}
+
+\end{document}

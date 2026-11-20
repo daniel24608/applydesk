@@ -15,7 +15,7 @@
   {{ fit_badge(fit) }} <span class="badge">Fit {{ fit.score }}</span>
 </div>
 <nav class="subnav">
-  {% for a, l in [('fit','Fit'),('resume','Resume'),('changes','Changes'),('questions','Questions'),('ats','ATS'),('rubric','Rubric'),('cover','Cover letter'),('answers','Screening answers'),('destination','Destination'),('checklist','Checklist & approval'),('submit','Submit'),('tracking','Tracking'),('messages','Messages')] %}
+  {% for a, l in [('fit','Fit'),('tailor','PDF'),('resume','Resume'),('changes','Changes'),('questions','Questions'),('ats','ATS'),('rubric','Rubric'),('cover','Cover letter'),('answers','Screening answers'),('destination','Destination'),('checklist','Checklist & approval'),('submit','Submit'),('tracking','Tracking'),('messages','Messages')] %}
     <a href="#{{ a }}">{{ l }}</a>{% endfor %}
 </nav>
 
@@ -27,6 +27,85 @@
   </div>
   <div>
     {% include "_fit.html" %}
+
+    <!-- TAILORED PDF -->
+    {% set pf = ver.content.page_fit if ver else None %}
+    <div class="card" id="tailor">
+      <div class="row"><h2 style="margin:0">Tailored resume PDF</h2><span class="spacer"></span>
+        {% if ver %}<a class="btn secondary" href="{{ url_for('main.app_resume_pdf', aid=app.id, dl=1) }}">Download PDF</a>
+        {% if tx.content_tex %}<a class="btn secondary" href="{{ url_for('main.app_resume_tex', aid=app.id) }}">Download .tex</a>{% endif %}{% endif %}</div>
+      {% if tx.is_tex %}
+        <p class="small muted">Claude reads the posting, your master (including commented alternate wordings and your tailoring notes)
+          and the bullet rules, then picks and rewrites bullets for this job. Every claim is checked against the cited master wording
+          before it's used. The result is compiled with your own LaTeX template and fitted to {{ app_cfg.page_target or 'your master\'s page count' }} page{{ '' if app_cfg.page_target == 1 else 's' }}
+          by leaving out the lowest-ranked bullets. Uses your Claude subscription.</p>
+        <div class="row">
+          <form method="post" action="{{ url_for('main.app_tailor', aid=app.id) }}">{{ csrf() }}
+            <button class="big" name="action" value="claude_code" {{ '' if tx.claude_code.available else 'disabled' }}
+                    onclick="this.textContent='Claude is tailoring your resume… (1–3 minutes)'">Tailor with Claude Code</button>
+            {% if llm_on %}<button class="secondary" name="action" value="api" onclick="this.textContent='Tailoring…'">Tailor with API key</button>{% endif %}
+            <button class="secondary" name="action" value="rebuild" title="Keyword-relevance selection of your master's own bullets, no rewriting">Rebuild without AI</button>
+          </form>
+          <span class="small muted">{% if tx.claude_code.available %}Runs Claude Code on this computer with your login.{% else %}{{ tx.claude_code.detail }}{% endif %}</span>
+        </div>
+        <details {{ 'open' if not tx.claude_code.available }}><summary>Or use Cowork / claude.ai (copy-paste)</summary>
+          {% if tx.prompt_error %}<div class="note warn">{{ tx.prompt_error }}</div>{% else %}
+          <ol class="small"><li>Copy this prompt into a new Cowork or claude.ai chat.</li><li>Paste Claude's whole reply below and click <em>Build resume</em>.</li></ol>
+          <div class="copybox"><button class="copy secondary" data-target="tx-prompt" type="button">Copy prompt</button>
+            <pre id="tx-prompt" style="max-height:220px;overflow:auto;white-space:pre-wrap">{{ tx.prompt }}</pre></div>
+          <form method="post" action="{{ url_for('main.app_tailor', aid=app.id) }}">{{ csrf() }}
+            <textarea name="reply" class="tall" placeholder='Paste the reply here (it starts with {"summary": ...)'></textarea>
+            <button name="action" value="paste">Build resume</button>
+          </form>{% endif %}
+        </details>
+      {% else %}
+        <p class="note info">Upload your master resume as a <strong>.tex</strong> file (Profile → Master resume) to have Claude tailor it
+          in your own LaTeX format. Until then, this preview uses ApplyDesk's plain ATS layout.</p>
+      {% endif %}
+
+      {% if ver %}
+        {% set ai_meta = ver.content.ai or {} %}
+        <div class="state-strip">
+          {% if pf %}<span class="badge {{ 'ok' if pf.ok and pf.pages <= pf.target and not pf.stale else 'warn' }}">{{ pf.pages }} page{{ '' if pf.pages == 1 else 's' }} (target {{ pf.target }}){% if pf.stale %} · edited since fit{% endif %}</span>
+            {% if pf.fill %}<span class="badge {{ 'ok' if pf.fill >= 0.9 else 'warn' }}">{{ (pf.fill * 100)|round|int }}% of the page used</span>{% endif %}{% endif %}
+          {% if tx.content_tex %}<span class="badge {{ 'ok' if tx.engine else 'warn' }}">{{ 'Compiled with ' ~ tx.engine if tx.engine else 'No LaTeX installed: approximate preview' }}</span>{% endif %}
+          {% if tx.keywords and tx.keywords.supportable %}<span class="badge {{ 'ok' if tx.keywords.covered == tx.keywords.supportable else 'warn' }}">Keywords {{ tx.keywords.covered }}/{{ tx.keywords.supportable }} you can claim</span>{% endif %}
+          {% if ai_meta.source %}<span class="badge info">{{ {'heuristic': 'No-AI selection', 'claude_code': 'Tailored by Claude Code', 'api': 'Tailored by Claude API', 'paste': 'Tailored by Claude (pasted)'}.get(ai_meta.source, ai_meta.source) }}</span>{% endif %}
+        </div>
+        {% if tx.content_tex and not tx.engine %}<div class="note warn">No LaTeX engine found, so this preview approximates your template and page fitting is approximate.
+          Install TeX Live, MacTeX, MiKTeX or tectonic (or set APPLYDESK_LATEX_CMD), or compile the downloaded .tex in Overleaf.</div>{% endif %}
+        {% if ai_meta.summary %}<p><strong>Angle:</strong> {{ ai_meta.summary }}</p>{% endif %}
+        {% for n in ai_meta.notes or [] %}<div class="note info">{{ n }}</div>{% endfor %}
+        {% for n in ai_meta.verb_notes or [] %}<div class="note warn">{{ n }}</div>{% endfor %}
+        {% if tx.polish_prompt %}
+          <div class="note warn">Some bullets end with a nearly empty line or run long in the PDF (marked below in the editor).
+            <form method="post" action="{{ url_for('main.app_tailor', aid=app.id) }}" style="display:inline">{{ csrf() }}
+              <button class="secondary" name="action" value="polish_claude" {{ '' if tx.claude_code.available else 'disabled' }}
+                      onclick="this.textContent='Polishing…'">Polish with Claude Code</button></form>
+            <details><summary>Polish via copy-paste</summary>
+              <div class="copybox"><button class="copy secondary" data-target="tx-polish" type="button">Copy prompt</button>
+                <pre id="tx-polish" style="max-height:180px;overflow:auto;white-space:pre-wrap">{{ tx.polish_prompt }}</pre></div>
+              <form method="post" action="{{ url_for('main.app_tailor', aid=app.id) }}">{{ csrf() }}
+                <textarea name="reply" placeholder='{"bullets": ...}'></textarea><button name="action" value="polish_paste">Apply polish</button></form>
+            </details></div>
+        {% endif %}
+        {% if ai_meta.rejected %}<details><summary>{{ ai_meta.rejected|length }} AI suggestion(s) refused by the fact checks</summary>
+          {% for r in ai_meta.rejected %}<div class="change"><strong>{{ r.where }}:</strong> {{ r.text }}
+            <div class="small">{{ r.problems|join('; ') }}{% if r.reverted_to %} → kept: <em>{{ r.reverted_to }}</em>{% endif %}</div></div>{% endfor %}</details>{% endif %}
+        {% if tx.keywords and tx.keywords.rows %}<details><summary>Posting keywords: {{ tx.keywords.covered }} used, {{ tx.keywords.supportable - tx.keywords.covered }} more your master supports, {{ tx.keywords.missing|length }} not in your master</summary>
+          <table><tr><th>Term</th><th></th><th>Status</th></tr>
+          {% for k in tx.keywords.rows %}<tr><td>{{ k.term }}</td><td class="small muted">{{ 'required' if k.essential else '' }}</td>
+            <td><span class="badge {{ 'ok' if k.status == 'covered' else 'warn' if k.status == 'available' else 'bad' }}">{{ {'covered': 'on the resume', 'available': 'in your master, not used', 'missing': 'not in your master (never added)'}[k.status] }}</span></td></tr>{% endfor %}
+          </table></details>{% endif %}
+        <div class="pdf-pages">
+          {% for n in range(1, ((pf.pages if pf else 1) or 1) + 1) %}
+            <a href="{{ url_for('main.app_resume_pdf', aid=app.id) }}?v={{ ver.id }}" target="_blank" rel="noopener" title="Open the PDF">
+              <img class="pdf-page" alt="Page {{ n }} of the tailored resume" src="{{ url_for('main.app_resume_png', aid=app.id, page=n) }}?v={{ ver.id }}"></a>
+          {% endfor %}
+          <p class="small muted">This is the exact PDF ApplyDesk will attach. Click the page to open it in a new tab.</p>
+        </div>
+      {% endif %}
+    </div>
 
     <!-- RESUME -->
     <div class="card" id="resume">
@@ -66,6 +145,10 @@
                     {% if b.fit_cut and not b.include %}<span class="badge warn">left out to fit page limit</span>{% endif %}
                     {% if b.ai_rewrite %}<span class="badge info">AI rewrite (accepted)</span>{% endif %}{% if b.merged_into %}<span class="badge">combined into {{ b.merged_into }}</span>{% endif %}
                     {% if b.added %}<span class="badge info">from profile</span>{% endif %}{% if b.edited %}<span class="badge warn">edited by you</span>{% endif %}
+                    {% if b.why and not b.reverted %}<span class="badge info" title="{{ b.why }}">AI wording</span>{% endif %}
+                    {% if b.reverted %}<span class="badge warn">AI wording refused, master kept</span>{% endif %}
+                    {% if b.unused %}<span class="badge">not selected</span>{% endif %}
+                    {% if b.lines %}<span class="small muted">{{ b.lines }} line{{ '' if b.lines == 1 else 's' }} in PDF</span>{% endif %}
                     {% if b.responsibility %}<span class="badge">responsibility</span>{% endif %}
                     {% for c in b.competencies %}<span class="badge">{{ c }}</span>{% endfor %}
                     <span class="muted">relevance {{ b.relevance }}</span>

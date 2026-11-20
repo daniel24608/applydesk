@@ -29,7 +29,7 @@ def create_application(db: DB, cfg, job_id: int) -> int:
             1 if parsed.get("cover_letter_required") else 0, 1 if parsed.get("cover_letter_required") else 0, now(), now())
         db.run("UPDATE jobs SET status = 'applying' WHERE id = ?", job_id)
         log_event(db, app_id, "created", f"Application started for {job['title']} at {job['company']}.")
-    tailor(db, app_id, cfg.max_bullets_per_entry)
+    tailor(db, app_id, cfg.max_bullets_per_entry, cfg=cfg)
     add_questions(db, app_id, default_questions(parsed))
     if parsed.get("cover_letter_required"):
         save_cover_letter(db, app_id, draft_cover_letter(db, app_id, fit), "generated")
@@ -37,7 +37,7 @@ def create_application(db: DB, cfg, job_id: int) -> int:
 
 
 def retailor(db: DB, cfg, app_id: int) -> int:
-    vid = tailor(db, app_id, cfg.max_bullets_per_entry, origin="regenerated")
+    vid = tailor(db, app_id, cfg.max_bullets_per_entry, origin="regenerated", cfg=cfg)
     invalidate(db, app_id, "Resume regenerated.")
     return vid
 

@@ -16,8 +16,11 @@
       <p class="muted">No resume yet.</p>
     {% endif %}
     <form method="post" action="{{ url_for('main.profile_resume') }}" enctype="multipart/form-data">{{ csrf() }}
-      <label>{{ 'Replace with a new master version' if master else 'Upload your master resume' }} (.docx, .pdf, .txt, .md)</label>
-      <div class="row"><input type="file" name="resume" accept=".docx,.pdf,.txt,.md" required> <button>Upload and parse</button></div>
+      <label>{{ 'Replace with a new master version' if master else 'Upload your master resume' }} (.tex recommended, or .docx, .pdf, .txt, .md)</label>
+      <p class="small muted">A LaTeX master (Jake's resume template macros) is tailored in your own format: alternate wordings kept as
+        <code>% \resumeItem{...}</code> comments, heading variants and your top-of-file tailoring notes are all used, and anything under a
+        “RETIRED” or “don't use” comment is never used.</p>
+      <div class="row"><input type="file" name="resume" accept=".tex,.docx,.pdf,.txt,.md" required> <button>Upload and parse</button></div>
       {% if master %}
       <div style="margin-top:8px">
         <label style="font-weight:normal;margin:2px 0"><input type="radio" name="mode" value="replace" checked> <strong>Replace</strong> my previous resume — remove its entries and facts that aren't in the new one</label>

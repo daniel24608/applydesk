@@ -151,7 +151,11 @@ def build_contact(db: DB, master: dict) -> dict:
             "links": p.get("links_list") or mc.get("links", [])}
 
 
-def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated", fit_pages: bool = True) -> int:
+def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated", fit_pages: bool = True, cfg=None) -> int:
+    master = current_master(db)
+    if master and (master.get("structure") or {}).get("tex"):
+        from .textailor import build_version  # LaTeX master: tailor in its own template, fitted to the page target
+        return build_version(db, cfg, app_id, origin=origin)
     app = db.one("SELECT * FROM applications WHERE id = ?", app_id)
     job = db.one("SELECT * FROM jobs WHERE id = ?", app["job_id"])
     parsed = jload(job["parsed"], {})
@@ -325,7 +329,8 @@ def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated",
                             "reason": "Section left out because none of its items are confirmed yet."})
     content["excluded_unconfirmed"] = excluded_unconfirmed
     if fit_pages:
-        target, source = master_page_target(master)
+        target, source = ((cfg.page_target, "page target") if cfg is not None and getattr(cfg, "page_target", None)
+                          else master_page_target(master))
         content, fit_changes = fit_to_pages(content, target, source)
         changes.extend(fit_changes)
     vid = save_version(db, app_id, content, changes, origin)
@@ -345,7 +350,12 @@ def refit_version(db: DB, app_id: int, target: int | None = None) -> int | None:
     else:
         source = "set by you"
     base, kept = undo_fit(cur["content"], cur["changes"])
-    content, changes = fit_to_pages(base, int(target), source)
+    if base.get("tex"):
+        from .textailor import fit_tex
+        content, changes = fit_tex(base, int(target))
+        kept = [c for c in kept if c.get("type") != "heading_trimmed"]
+    else:
+        content, changes = fit_to_pages(base, int(target), source)
     if content == cur["content"]:
         return None
     return save_version(db, app_id, content, kept + changes, "page fit")

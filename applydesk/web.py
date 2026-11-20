@@ -15,6 +15,8 @@ from . import llm as L
 from . import packet as K
 from . import profile as P
 from . import submit as S
+from . import textailor as TX
+from . import texresume as TR
 from . import workflow as W
 from .db import jdump, jload, now
 from .jd import parse_jd
@@ -131,8 +133,8 @@ def profile_resume():
         flash("Choose a resume file to upload.", "error")
         return redirect(url_for("main.profile"))
     suffix = Path(f.filename).suffix.lower()
-    if suffix not in (".docx", ".pdf", ".txt", ".md"):
-        flash("Upload a .docx, .pdf, .txt or .md file.", "error")
+    if suffix not in (".tex", ".docx", ".pdf", ".txt", ".md"):
+        flash("Upload a .tex, .docx, .pdf, .txt or .md file.", "error")
         return redirect(url_for("main.profile"))
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / ("upload" + suffix)
@@ -149,6 +151,9 @@ def profile_resume():
                   "environment you start ApplyDesk with), then upload again. For details run:  "
                   "python scripts/diagnose_pdf.py your_resume.pdf.  Errors: " + str(e), "error")
             return redirect(url_for("main.profile"))
+        except TR.TexParseError as e:
+            flash(f"Couldn't read that LaTeX file: {e} Upload a PDF of it instead, or use Jake's resume template macros.", "error")
+            return redirect(url_for("main.profile"))
         except P.EmptyResumeError as e:
             for n in e.notes:
                 flash(n, "warn")
@@ -159,6 +164,13 @@ def profile_resume():
             flash(f"Couldn't read that resume ({e.__class__.__name__}). Try a DOCX or plain-text version.", "error")
             return redirect(url_for("main.profile"))
     refresh_fit()
+    if suffix == ".tex":
+        flash(f"Imported your LaTeX master: {res['experiences_created']} new entr(ies) and {res['facts_created']} new bullet(s) and "
+              "alternate wordings, confirmed because you wrote them as your source of truth. Tailored resumes will use your "
+              "own template and fit on one page.", "ok")
+        for n in res["layout_notes"]:
+            flash(n, "warn")
+        return redirect(url_for("main.profile"))
     msg = (f"Imported. {res['facts_created']} new fact(s) and {res['experiences_created']} new entr(ies) are waiting for your review"
            + (f"; {res['facts_linked']} matched items you already had kept their status." if res["facts_linked"] else "."))
     if res["experiences_updated"]:
@@ -444,6 +456,24 @@ def _ai_ctx(d, aid: int) -> dict:
     return {"pending": AI.pending(d, aid), "claude_code": AI.claude_code_status(cfg()), "prompt": prompt, "prompt_error": prompt_error}
 
 
+def _tex_ctx(d, aid: int, ver, parsed) -> dict:
+    """Context for the tailored-PDF card: AI tailoring, polish, keyword coverage and render status."""
+    master = P.current_master(d)
+    tex = TX.master_tex(master)
+    out = {"is_tex": bool(tex), "claude_code": AI.claude_code_status(cfg()), "engine": TR.engine_name(cfg().latex_cmd),
+           "prompt": "", "polish_prompt": None, "keywords": None, "content_tex": bool(ver and ver["content"].get("tex"))}
+    if tex:
+        try:
+            out["prompt"] = TX.build_prompt(d, cfg(), aid)
+        except TX.TailorTexError as e:
+            out["prompt_error"] = str(e)
+        if ver and ver["content"].get("tex"):
+            out["polish_prompt"] = TX.polish_prompt(ver["content"], tex)
+    if ver:
+        out["keywords"] = TX.keyword_report(ver["content"], parsed, tex)
+    return out
+
+
 def _app_ctx(aid: int) -> dict:
     d = db()
     S.recover_stale(d)
@@ -471,6 +501,7 @@ def _app_ctx(aid: int) -> dict:
         "events": d.all("SELECT * FROM events WHERE application_id = ? ORDER BY id DESC", aid),
         "messages": _messages(d, aid),
         "facts": fact_rows, "llm_on": bool(cfg().anthropic_api_key), "ai": _ai_ctx(d, aid), "statuses": W.TRACKING_STATUSES,
+        "tx": _tex_ctx(d, aid, ver, parsed),
         "cl_numbers": D.cover_letter_numbers_check(d, D.current_cover_letter(d, aid)["text"]) if D.current_cover_letter(d, aid) else [],
     }
 
@@ -509,6 +540,97 @@ def app_resume(aid):
         vid = W.edit_resume(d, aid, request.form.to_dict())
         flash("Saved as a new version. Any prior approval was cleared." if vid != before else "No changes.", "ok")
     return redirect(url_for("main.application", aid=aid) + "#resume")
+
+
+@bp.get("/applications/<int:aid>/resume.pdf")
+def app_resume_pdf(aid):
+    """The current resume version as a PDF, inline for the preview (or as a download with ?dl=1)."""
+    from .render import resume_pdf
+    d = db()
+    ver = current_version(d, aid) or abort(404)
+    job = d.one("SELECT j.company FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", aid) or {}
+    out = K.app_dir(cfg(), aid) / "preview-pdf"
+    out.mkdir(parents=True, exist_ok=True)
+    p = resume_pdf(ver["content"], out / f"resume-v{ver['version']}.pdf")
+    name = "".join(ch for ch in (ver["content"].get("contact", {}).get("name") or "Resume") if ch.isalnum() or ch in " -_").strip()
+    company = "".join(ch for ch in (job.get("company") or "") if ch.isalnum() or ch in " -_").strip()
+    download = f"{name.replace(' ', '_')}_Resume{('_' + company.replace(' ', '_')) if company else ''}.pdf"
+    r = send_file(p, mimetype="application/pdf", as_attachment=request.args.get("dl") == "1", download_name=download,
+                  max_age=0)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@bp.get("/applications/<int:aid>/resume-page-<int:page>.png")
+def app_resume_png(aid, page):
+    """One page of the current resume PDF as an image, so the preview shows in every browser."""
+    import io
+    from .render import resume_pdf
+    d = db()
+    ver = current_version(d, aid) or abort(404)
+    out = K.app_dir(cfg(), aid) / "preview-pdf"
+    out.mkdir(parents=True, exist_ok=True)
+    pdf = resume_pdf(ver["content"], out / f"resume-v{ver['version']}.pdf")
+    png = out / f"resume-v{ver['version']}-p{page}.png"
+    if not png.exists() or png.stat().st_mtime < pdf.stat().st_mtime:
+        try:
+            import pypdfium2 as pdfium
+            doc = pdfium.PdfDocument(str(pdf))
+            if not 1 <= page <= len(doc):
+                abort(404)
+            doc[page - 1].render(scale=2).to_pil().save(png)
+            doc.close()
+        except ImportError:
+            abort(404)
+    r = send_file(io.BytesIO(png.read_bytes()), mimetype="image/png", max_age=0)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@bp.get("/applications/<int:aid>/resume.tex")
+def app_resume_tex(aid):
+    """LaTeX source of the current version (compiles the same in Overleaf or any TeX install)."""
+    import io
+    ver = current_version(db(), aid) or abort(404)
+    if not ver["content"].get("tex"):
+        abort(404)
+    data = TR.content_to_tex(ver["content"]).encode("utf-8")
+    return send_file(io.BytesIO(data), mimetype="application/x-tex", as_attachment=True,
+                     download_name=f"resume-v{ver['version']}.tex")
+
+
+@bp.post("/applications/<int:aid>/tailor")
+def app_tailor(aid):
+    """AI tailoring of a LaTeX master: Claude Code, the API, or a pasted reply. Also polish and no-AI rebuild."""
+    d = db()
+    action = request.form.get("action", "")
+    try:
+        if action in ("claude_code", "api", "paste"):
+            if action == "claude_code":
+                res = TX.tailor_with_claude_code(d, cfg(), aid)
+            elif action == "api":
+                res = TX.tailor_with_api(d, cfg(), aid)
+            else:
+                res = TX.ingest_reply(d, cfg(), aid, request.form.get("reply", ""), "paste")
+            W.invalidate(d, aid, "Resume tailored with AI.")
+            msg = f"Tailored with Claude as a new version: {res['bullets']} bullet(s) selected, then fitted to the page."
+            if res["rejected"]:
+                msg += f" {res['rejected']} item(s) broke a rule and were reverted to your master wording (see below)."
+            flash(msg, "ok")
+        elif action in ("polish_claude", "polish_paste"):
+            vid = (TX.repolish_version(d, cfg(), aid, ask=TX.claude_code_asker(cfg())) if action == "polish_claude"
+                   else TX.repolish_version(d, cfg(), aid, reply=request.form.get("reply", "")))
+            if vid:
+                W.invalidate(d, aid, "Resume polished.")
+                flash("Polished the flagged bullets and refitted the page as a new version.", "ok")
+            else:
+                flash("No polished wording passed the checks; nothing changed.", "warn")
+        elif action == "rebuild":
+            W.retailor(d, cfg(), aid)
+            flash("Rebuilt without AI from your master's primary bullets, ranked by relevance to this posting.", "ok")
+    except (TX.TailorTexError, TR.TexCompileError) as e:
+        flash(str(e), "error")
+    return redirect(url_for("main.application", aid=aid) + "#tailor")
 
 
 @bp.post("/applications/<int:aid>/bullet-to-fact")

@@ -73,7 +73,13 @@ def import_master_resume(db: DB, files_dir: Path, src_path: Path, filename: str,
     are retired — hidden and unused, but restorable with restore_retired(). Facts you added by
     hand are kept if their entry is still in the new resume (keep_manual=True).
     mode="add": nothing existing is touched."""
-    parsed = parse_resume(src_path)
+    tex = None
+    if src_path.suffix.lower() == ".tex":
+        from .texresume import parse_tex
+        tex = parse_tex(src_path.read_text(encoding="utf-8", errors="replace"))
+        parsed = parsed_from_tex(tex)
+    else:
+        parsed = parse_resume(src_path)
     if not any(s.get("entries") or s.get("skills") or s.get("text") or s.get("lines") for s in parsed.sections):
         # Never let an unreadable file wipe the profile in replace mode.
         raise EmptyResumeError(parsed.layout_notes)
@@ -153,7 +159,8 @@ def import_master_resume(db: DB, files_dir: Path, src_path: Path, filename: str,
                         existing_exps[key] = {"id": exp_id}
                         created_exps += 1
                     fids = [add_fact(b, CATEGORY_BY_SECTION[kind], exp_id, None, bi) for bi, b in enumerate(e["bullets"])]
-                    sec["items"].append({"type": "entry", "experience_id": exp_id, "fact_ids": fids})
+                    alt = [add_fact(a, "alternate wording", exp_id, None, 100 + ai) for ai, a in enumerate(e.get("alternates") or [])]
+                    sec["items"].append({"type": "entry", "experience_id": exp_id, "fact_ids": fids, "alt_fact_ids": alt})
             elif "skills" in s:
                 for g in s["skills"]:
                     fids = [add_fact(it, "skill", None, g["label"], ii) for ii, it in enumerate(g["items"])]
@@ -165,11 +172,21 @@ def import_master_resume(db: DB, files_dir: Path, src_path: Path, filename: str,
                 for li, line in enumerate(s.get("lines", [])):
                     sec["items"].append({"type": "line", "fact_ids": [add_fact(line, CATEGORY_BY_SECTION.get(kind, "other"), None, None, li)]})
             struct_sections.append(sec)
-        db.run("UPDATE master_resumes SET structure = ? WHERE id = ?", jdump({"contact": parsed.contact, "sections": struct_sections}), mid)
+        struct = {"contact": parsed.contact, "sections": struct_sections}
+        if tex is not None:
+            link_tex_facts(tex, struct_sections)
+            struct["tex"] = tex
+            # You wrote the LaTeX master as your source of truth, so its entries and wordings start confirmed.
+            keep_ids = {fid for sec in struct_sections for it in sec["items"] for fid in it.get("fact_ids", []) + it.get("alt_fact_ids", [])}
+            for fid in keep_ids:
+                db.run("UPDATE facts SET status = 'confirmed', confirmed_at = ? WHERE id = ? AND status = 'pending'", ts, fid)
+            for it in (it for sec in struct_sections for it in sec["items"] if it.get("experience_id")):
+                db.run("UPDATE experiences SET status = 'confirmed', confirmed_at = ? WHERE id = ? AND status = 'pending'", ts, it["experience_id"])
+        db.run("UPDATE master_resumes SET structure = ? WHERE id = ?", jdump(struct), mid)
 
         retired_facts = retired_exps = 0
         if mode == "replace":
-            keep_f = {fid for sec in struct_sections for it in sec["items"] for fid in it.get("fact_ids", [])}
+            keep_f = {fid for sec in struct_sections for it in sec["items"] for fid in it.get("fact_ids", []) + it.get("alt_fact_ids", [])}
             keep_e = {it["experience_id"] for sec in struct_sections for it in sec["items"] if it.get("experience_id")}
             parents = {r["id"]: r["supersedes_id"] for r in db.all("SELECT id, supersedes_id FROM facts")}
 
@@ -208,6 +225,59 @@ def import_master_resume(db: DB, files_dir: Path, src_path: Path, filename: str,
     return {"master_resume_id": mid, "facts_created": created_facts, "facts_linked": linked_facts,
             "facts_retired": retired_facts, "experiences_retired": retired_exps, "experiences_updated": updated_exps, "mode": mode,
             "experiences_created": created_exps, "layout_notes": parsed.layout_notes, "had_profile": bool(prof and prof.get("full_name"))}
+
+
+def parsed_from_tex(tex: dict):
+    """The LaTeX model in the shape the importer expects (sections of entries, skills or lines)."""
+    from .resume_parser import ParsedResume
+    from .textutil import extract_date_range
+    sections, text = [], [tex["contact"].get("name", "")]
+    for s in tex["sections"]:
+        text.append(s["heading"].upper())
+        out = {"heading": s["heading"], "kind": s["kind"]}
+        if s.get("type") == "entries":
+            kind = s["kind"] if s["kind"] in ENTRY_KINDS else "projects"
+            out["kind"] = kind
+            out["entries"] = []
+            for e in s["entries"]:
+                start, end, _ = extract_date_range(" – ".join(x for x in (e.get("start_date"), e.get("end_date")) if x))
+                out["entries"].append({"title": e["title"], "org": e.get("org") or "", "location": e.get("location") or "",
+                                       "start": start, "end": end, "start_date": e.get("start_date") or "",
+                                       "end_date": e.get("end_date") or "", "header_raw": " | ".join(tex_plain_args(e)),
+                                       "bullets": [b["text"] for b in e["bullets"]],
+                                       "alternates": [a["text"] for a in e["alternates"]]})
+                text.append(" | ".join(tex_plain_args(e)))
+                text += ["• " + b["text"] for b in e["bullets"]]
+        elif s.get("type") == "skills":
+            out["skills"] = [{"label": g["label"], "items": list(g["items"])} for g in s["groups"]]
+            text += [f"{g['label']}: {', '.join(g['items'])}" for g in s["groups"]]
+        else:
+            out["lines"] = list(s.get("lines") or [])
+            text += out["lines"]
+        sections.append(out)
+    return ParsedResume(text="\n".join(text), contact=dict(tex["contact"]), sections=sections, layout_notes=[])
+
+
+def tex_plain_args(e: dict) -> list[str]:
+    from .texresume import tex_to_plain
+    return [tex_to_plain(a)[0] for a in e.get("args", [])]
+
+
+def link_tex_facts(tex: dict, struct_sections: list[dict]) -> None:
+    """Record the fact and entry ids on the LaTeX model so tailored bullets link to your profile."""
+    for s, ss in zip(tex["sections"], struct_sections):
+        if s.get("type") == "entries":
+            for e, it in zip(s["entries"], ss["items"]):
+                e["experience_id"] = it.get("experience_id")
+                for b, fid in zip(e["bullets"], it.get("fact_ids", [])):
+                    b["fact_id"] = fid
+                for a, fid in zip(e["alternates"], it.get("alt_fact_ids", [])):
+                    a["fact_id"] = fid
+        elif s.get("type") == "skills":
+            for g, it in zip(s["groups"], ss["items"]):
+                g["fact_ids"] = it.get("fact_ids", [])
+        elif s.get("type") == "lines":
+            s["fact_ids"] = [fid for it in ss["items"] for fid in it.get("fact_ids", [])]
 
 
 def restore_retired(db: DB, master_id: int) -> int:
