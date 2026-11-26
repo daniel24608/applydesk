@@ -307,7 +307,24 @@ def test_approximate_preview_without_latex(tmp_path):
         p = resume_pdf(content, tmp_path / "approx.pdf")
         assert pdf_pages(p) >= 1 and TR.last_render()["approximate"]
         from applydesk.render import extract_text
-        assert "Example Logistics Inc." in extract_text(p)
+        text = extract_text(p)
+        assert "Example Logistics Inc." in text
+        assert "(cid:" not in text and "\u2022" in text  # bullets read as "•", not "(cid:127)"
+    finally:
+        TR.configure(None, None)
+
+
+def test_bullets_extract_as_unicode_with_builtin_fonts(tmp_path, monkeypatch):
+    """With no TrueType serif font found, the preview uses built-in Times; bullets must still extract."""
+    TR.configure("definitely-not-a-latex-engine", None)
+    monkeypatch.setattr(TR, "_serif_fonts", lambda: ["Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic"])
+    try:
+        m = model()
+        plan = TX.heuristic_plan(m, {"terms": {}, "essential": [], "preferred": [], "responsibilities": []})
+        content, _ = TX.plan_to_content(m, plan, m["contact"], [], None)
+        from applydesk.render import extract_text, resume_pdf
+        text = extract_text(resume_pdf(content, tmp_path / "approx.pdf"))
+        assert "(cid:" not in text and "\u2022" in text
     finally:
         TR.configure(None, None)
 

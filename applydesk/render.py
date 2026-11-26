@@ -249,6 +249,7 @@ def _pdf_fonts():
         ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
         ("/Library/Fonts/Arial.ttf", "/Library/Fonts/Arial Bold.ttf"),
+        ("/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
         ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
     ]
     for reg, bold in candidates:
@@ -262,6 +263,22 @@ def _pdf_fonts():
                 continue
     _FONT_CACHE.update(regular="Helvetica", bold="Helvetica-Bold")
     return "Helvetica", "Helvetica-Bold"
+
+
+def bullet_font(body_font: str) -> str:
+    """Font for the "•" bullet glyph. A built-in PDF font (Times-Roman, Helvetica) writes "•" with no
+    Unicode mapping, so text extractors and ATS parsers read it as "(cid:127)"; draw it from reportlab's
+    bundled Vera TrueType font instead, which embeds a proper mapping."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    if not isinstance(pdfmetrics.getFont(body_font), TTFont):
+        try:
+            if "AD-Bullet" not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont("AD-Bullet", "Vera.ttf"))
+            return "AD-Bullet"
+        except Exception:
+            pass
+    return body_font
 
 
 def _esc(t: str) -> str:
@@ -290,7 +307,7 @@ def resume_pdf(content: dict, path: Path) -> Path:
     body = ParagraphStyle("body", fontName=reg, fontSize=BODY_PT, leading=lead, spaceAfter=2 * sp)
     head = ParagraphStyle("head", fontName=bold, fontSize=11, leading=13, spaceBefore=8 * sp, spaceAfter=1)
     ent = ParagraphStyle("ent", parent=body, fontName=reg, spaceBefore=4 * sp, spaceAfter=1)
-    bul = ParagraphStyle("bul", parent=body, leftIndent=14, bulletIndent=3, spaceAfter=1 * sp)
+    bul = ParagraphStyle("bul", parent=body, leftIndent=14, bulletIndent=3, spaceAfter=1 * sp, bulletFontName=bullet_font(reg))
     flow = [Paragraph(_esc(c.get("name", "")), name), Paragraph(_esc(contact_line(c)), body), Spacer(1, 4 * sp)]
     for s in content.get("sections", []):
         items = []
