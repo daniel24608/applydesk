@@ -613,8 +613,10 @@ def app_tailor(aid):
                 res = TX.ingest_reply(d, cfg(), aid, request.form.get("reply", ""), "paste")
             W.invalidate(d, aid, "Resume tailored with AI.")
             msg = f"Tailored with Claude as a new version: {res['bullets']} bullet(s) selected, then fitted to the page."
+            if res.get("flagged"):
+                msg += f" {res['flagged']} AI bullet(s) were flagged by the fact check and kept; review them below."
             if res["rejected"]:
-                msg += f" {res['rejected']} item(s) broke a rule and were reverted to your master wording (see below)."
+                msg += f" {res['rejected']} other suggestion(s) couldn't be used (see below)."
             flash(msg, "ok")
         elif action in ("polish_claude", "polish_paste"):
             vid = (TX.repolish_version(d, cfg(), aid, ask=TX.claude_code_asker(cfg())) if action == "polish_claude"
@@ -732,10 +734,10 @@ def app_ai(aid):
                 flash("Claude suggested no changes to your bullets.", "ok")
             else:
                 flash(f"{res['total']} suggestion(s): {res['ok']} passed the fact checks"
-                      + (f", {res['discarded']} can't be applied (reasons shown)." if res["discarded"] else ".")
+                      + (f", {res['flagged']} flagged (reasons shown; tick them to apply anyway)." if res["flagged"] else ".")
                       + " Nothing changes until you accept.", "ok")
         elif action in ("accept", "accept_all"):
-            ids = ([r["id"] for r in AI.pending(d, aid) if r["ok"]] if action == "accept_all"
+            ids = ([r["id"] for r in AI.pending(d, aid) if r["ok"] and not r["problems"]] if action == "accept_all"
                    else [int(x) for x in request.form.getlist("sid") if x.isdigit()])
             if W.accept_ai_rewrites(d, aid, ids):
                 flash("Accepted as a new resume version. Any prior approval was cleared.", "ok")

@@ -105,7 +105,10 @@
                 <textarea name="reply" placeholder='{"bullets": ...}'></textarea><button name="action" value="polish_paste">Apply polish</button></form>
             </details></div>
         {% endif %}
-        {% if ai_meta.rejected %}<details><summary>{{ ai_meta.rejected|length }} AI suggestion(s) refused by the fact checks</summary>
+        {% if ai_meta.flagged %}<details><summary>{{ ai_meta.flagged|length }} AI bullet(s) flagged by the fact check (kept; review them)</summary>
+          {% for r in ai_meta.flagged %}<div class="change"><strong>{{ r.where }}:</strong> {{ r.text }}
+            <div class="small">{{ r.problems|join('; ') }}</div></div>{% endfor %}</details>{% endif %}
+        {% if ai_meta.rejected %}<details><summary>{{ ai_meta.rejected|length }} AI suggestion(s) not used</summary>
           {% for r in ai_meta.rejected %}<div class="change"><strong>{{ r.where }}:</strong> {{ r.text }}
             <div class="small">{{ r.problems|join('; ') }}{% if r.reverted_to %} → kept: <em>{{ r.reverted_to }}</em>{% endif %}</div></div>{% endfor %}</details>{% endif %}
         {% if tx.keywords and tx.keywords.rows %}<details><summary>Posting keywords: {{ tx.keywords.covered }} used, {{ tx.keywords.supportable - tx.keywords.covered }} more your master supports, {{ tx.keywords.missing|length }} not in your master</summary>
@@ -161,8 +164,8 @@
                     {% if b.fit_cut and not b.include %}<span class="badge warn">left out to fit page limit</span>{% endif %}
                     {% if b.ai_rewrite %}<span class="badge info">AI rewrite (accepted)</span>{% endif %}{% if b.merged_into %}<span class="badge">combined into {{ b.merged_into }}</span>{% endif %}
                     {% if b.added %}<span class="badge info">from profile</span>{% endif %}{% if b.edited %}<span class="badge warn">edited by you</span>{% endif %}
-                    {% if b.why and not b.reverted %}<span class="badge info" title="{{ b.why }}">AI wording</span>{% endif %}
-                    {% if b.reverted %}<span class="badge warn">AI wording refused, master kept</span>{% endif %}
+                    {% if b.why %}<span class="badge info" title="{{ b.why }}">AI wording</span>{% endif %}
+                    {% for p in b.flags or [] %}<span class="badge warn" title="Kept as written. Make sure it's accurate.">check: {{ p }}</span>{% endfor %}
                     {% for n in b.estimated or [] %}<span class="badge warn" title="Not in your master. Keep it only if you can explain how you'd measure it.">estimated: {{ n }} (be ready to defend)</span>{% endfor %}
                     {% if b.unused %}<span class="badge">not selected</span>{% endif %}
                     {% if b.lines %}<span class="small muted">{{ b.lines }} line{{ '' if b.lines == 1 else 's' }} in PDF</span>{% endif %}
@@ -225,14 +228,14 @@
           {% for r in ai.pending %}
             <div class="change">
               <label style="display:flex;gap:8px;align-items:flex-start;margin:0">
-                <input type="checkbox" name="sid" value="{{ r.id }}" {{ 'checked' if r.ok }} {{ '' if r.ok else 'disabled' }}>
+                <input type="checkbox" name="sid" value="{{ r.id }}" {{ 'checked' if r.ok and not r.problems }} {{ '' if r.ok else 'disabled' }}>
                 <div>
                   <div class="small muted">{{ r.where }} · {{ 'Claude Code' if r.source == 'claude_code' else 'pasted reply' }}{% if r.combine %} · combines {{ r.combine|length + 1 }} bullets{% endif %}</div>
                   <div><del>{{ r.original }}</del>{% for t in r.combined_texts %}<br><del>{{ t }}</del>{% endfor %}</div>
                   <div><ins>{{ r.suggestion }}</ins></div>
                   {% if r.rationale %}<div class="small muted">{{ r.rationale }}</div>{% endif %}
                   {% if r.stale %}<div class="note warn">The bullet changed since this suggestion. Ask again for a fresh one.</div>{% endif %}
-                  {% for p in r.problems %}<div class="note flag">Can't apply: {{ p }}.</div>{% endfor %}
+                  {% for p in r.problems %}<div class="note warn">Fact check: {{ p }}. You can still apply it if it's accurate.</div>{% endfor %}
                 </div>
               </label>
             </div>

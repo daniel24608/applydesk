@@ -10,7 +10,7 @@ skills and coursework, and ranks every bullet. Code then enforces what must be t
   * titles, organizations and dates unchanged (except heading variants your master lists);
   * skills and coursework only from the master.
 
-A bullet that breaks a rule falls back to the source wording and the reason is shown. The result is
+A bullet the fact checks question keeps the AI wording and is flagged for you to review. The result is
 compiled with your preamble and fitted to the page target by leaving out the lowest-ranked bullets,
 so the page ends up full but never over. Without an AI reply, a keyword-relevance selection of your
 master's primary bullets is used instead.
@@ -250,7 +250,7 @@ BULLET RULES
 13. Builder, not bystander: precise verbs (built, cut, raised, designed, deployed, diagnosed, benchmarked, automated, shipped...). Never Helped, Worked on, Assisted, Participated, Responsible for, Utilized, "demonstrated proficiency" or "proven track record". No first person, filler or clichés.
 14. Vary opening verbs: no verb opens more than two bullets on the page, or two bullets in one entry.
 
-TRUTHFULNESS (hard rules: a program rejects violations and reverts to the master wording)
+TRUTHFULNESS (hard rules: a program checks every bullet and flags violations to the candidate)
 15. Each bullet lists "sources": ids (B... primary bullets, A... alternate wordings) of the SAME entry whose facts it uses. Use only those facts for tools, technologies and responsibilities. Numbers follow rule 10; every number not in the sources is shown to the candidate as an estimate to confirm.
 16. Never use anything under DO NOT USE. Never combine numbers the notes say were measured under different conditions.
 17. Leadership verbs (led, managed, mentored, owned, spearheaded...) only when the sources say so. Keep team attribution when the sources describe team work.
@@ -535,16 +535,36 @@ IMPLIES = {"fastapi": {"rest api"}, "flask": {"rest api"}, "django": {"rest api"
            "deep learning": {"machine learning"}, "computer vision": {"machine learning"}, "pytest": {"testing"}}
 
 
+# Fields a source proves by the models, libraries or tasks it names: a YOLOv4 detector is computer vision
+# even if the words "computer vision" never appear.
+_FIELD_CUES = {
+    "computer vision": r"\b(yolo(v\d+)?|opencv|cv2|torchvision|detectron2?|mediapipe|resnet|efficientnet|vision transformers?|vit"
+                       r"|object (detection|tracking)|image (classification|recognition|segmentation|processing)"
+                       r"|(semantic|instance) segmentation|facial recognition|face (detection|recognition)|pose estimation"
+                       r"|optical character recognition|ocr|bounding box(es)?)\b",
+    "natural language processing": r"\b(spacy|nltk|hugging ?face|bert|roberta|word2vec|named entity recognition|ner"
+                                   r"|sentiment analysis|text classification|tokeniz(er|ers|ation)|topic model(l)?ing)\b",
+    "deep learning": r"\b(keras|neural networks?|cnns?|convolutional|rnns?|lstms?|transformer models?|gans?|yolo(v\d+)?"
+                     r"|resnet|bert)\b",
+    "machine learning": r"\b(xgboost|lightgbm|catboost|random forests?|gradient boost(ed|ing)|classifiers?"
+                        r"|(trained|training|fine-tun(ed|ing)|train) (an? |the |our |custom |\w+ ){0,3}models?)\b",
+}
+
+
 def implied_terms(terms: set, text: str) -> set:
-    """Terms a source supports without naming them: FastAPI serves REST APIs, a pipeline is a data pipeline."""
+    """Terms a source supports without naming them: FastAPI serves REST APIs, a pipeline is a data pipeline,
+    a YOLO detector is computer vision (and so machine learning)."""
     out = set()
-    for t in terms:
-        out |= IMPLIES.get(t, set())
     if re.search(r"(?i)\bpipelines?\b", text):
         out.add("data pipelines")
     if re.search(r"(?i)\b(unit tests?|test suite|tests?\b.*coverage)", text):
         out.add("testing")
-    return out
+    out |= {field for field, cue in _FIELD_CUES.items() if re.search("(?i)" + cue, text)}
+    while True:  # follow chains: computer vision -> machine learning
+        more = set().union(*(IMPLIES.get(t, set()) for t in set(terms) | out)) - out
+        if not more:
+            return out
+        out |= more
 
 
 def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: list[str]) -> list[str]:
@@ -576,7 +596,7 @@ def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: li
 
 
 def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -> dict:
-    """Resolve an AI reply against the master. Invalid wording reverts to the source wording."""
+    """Resolve an AI reply against the master. Wording the fact checks question is kept and flagged for review."""
     from .rubric import check_bullet
     entries = {e["id"]: (s, e) for s, e in iter_entries(tex)}
     vocab = master_vocab(tex)
@@ -585,7 +605,7 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
             "notes": [str(x)[:400] for x in (raw.get("notes_for_candidate") or []) if str(x).strip()][:8],
             "questions": [str(x)[:400] for x in (raw.get("questions") or []) if str(x).strip()][:6],
             "keywords_missing": [str(x)[:60] for x in (raw.get("keywords_missing") or [])][:20],
-            "rejected": [], "core_title": core_title(job_title)}
+            "rejected": [], "flagged": [], "core_title": core_title(job_title)}
     seen_entries, rank_fallback = set(), 1000
     for re_ in raw.get("entries") or []:
         if not isinstance(re_, dict):
@@ -642,14 +662,10 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
                 rank = rank_fallback
                 rank_fallback += 1
             item = {"sources": ids, "text": text, "bold": [b for b in bold if b in text], "rank": rank,
-                    "why": str(rb.get("why") or "")[:300], "problems": [],
-                    "estimated": [] if probs else estimated_numbers(text, src_texts, context)}
-            if probs:
-                first = srcs[ids[0]]
-                plan["rejected"].append({"where": _entry_label(e), "text": text, "problems": probs,
-                                         "reverted_to": first["text"]})
-                item.update(text=first["text"], bold=list(first.get("bold") or []), sources=[ids[0]], problems=probs,
-                            reverted=True)
+                    "why": str(rb.get("why") or "")[:300], "problems": probs,
+                    "estimated": estimated_numbers(text, src_texts, context)}
+            if probs:  # kept as written; you decide whether it's accurate
+                plan["flagged"].append({"where": _entry_label(e), "text": text, "problems": probs})
             if norm(item["text"]) in used_text:
                 continue
             used_text.add(norm(item["text"]))
@@ -778,7 +794,7 @@ def _bullet(e: dict, item: dict, srcs: dict, kind: str, avoid: list[str], includ
             "master_fact_id": first.get("fact_id"), "orig_text": first["text"],
             "latex": first.get("latex") if unchanged and set(item.get("bold") or []) == set(first.get("bold") or []) else None,
             "include": include, "rank": item.get("rank", 999), "relevance": round(1000 - item.get("rank", 999), 1),
-            "sources": item["sources"], "why": item.get("why", ""), "reverted": bool(item.get("reverted")),
+            "sources": item["sources"], "why": item.get("why", ""), "flags": list(item.get("problems") or []),
             "estimated": list(item.get("estimated") or []),
             "added": False, "edited": False, "notes": bullet_rules(item["text"], kind, avoid, ongoing),
             "competencies": competencies_of(item["text"]), "responsibility": is_responsibility(item["text"])}
@@ -836,19 +852,16 @@ def plan_to_content(tex: dict, plan: dict, contact: dict, avoid: list[str], mast
                                 b["latex"] = None
                         entry["bullets"].append(b)
                         used.update(item["sources"])
-                        if b["text"] != b["orig_text"] and not b["reverted"] and s["kind"] != "education":
+                        if b["text"] != b["orig_text"] and s["kind"] != "education":
                             est = b.get("estimated") or []
                             changes.append({"type": "ai_rewrite", "where": _entry_label(e),
                                             "before": " + ".join(srcs[i]["text"] for i in item["sources"]),
                                             "after": b["text"], "fact_ids": b["fact_ids"],
                                             "reason": (item.get("why") or "Rewritten for this posting.")
-                                            + " Checked against the cited master wording."
+                                            + (" Fact check flagged: " + "; ".join(b["flags"]) + ". Make sure it's accurate."
+                                               if b["flags"] else " Checked against the cited master wording.")
                                             + (f" Estimated number(s) not in your master: {', '.join(est)}. Be ready to "
                                                "explain how you'd defend them." if est else "")})
-                        if b["reverted"]:
-                            changes.append({"type": "ai_reverted", "where": _entry_label(e), "before": "", "after": b["text"],
-                                            "fact_ids": b["fact_ids"],
-                                            "reason": "AI wording refused (" + "; ".join(item["problems"]) + "); kept your master wording."})
                 cap = entry_cap(s["kind"], sum(1 for x in ents if x.get("include")) if s["kind"] == "experience" else 0)
                 planned = sorted([b for b in entry["bullets"] if b["include"]], key=lambda b: b.get("rank", 999))
                 for b in planned[cap:] if cap else []:
@@ -896,7 +909,7 @@ def plan_to_content(tex: dict, plan: dict, contact: dict, avoid: list[str], mast
     content = {"contact": contact, "sections": sections, "master_resume_id": master_id, "generated_at": now(),
                "tex": {"preamble": tex["preamble"], "header": tex["header"]},
                "ai": {k: plan.get(k) for k in ("source", "summary", "notes", "questions", "keywords_missing", "rejected",
-                                                "title_suggestions")},
+                                                "flagged", "title_suggestions")},
                "excluded_unconfirmed": 0}
     if plan.get("headline"):
         content["headline"] = plan["headline"]
@@ -1151,7 +1164,7 @@ def polish_prompt(content: dict, tex: dict) -> str | None:
 
 
 def apply_polish(content: dict, tex: dict, reply: str, avoid: list[str]) -> tuple[dict, list[dict]]:
-    """Apply polished wordings that pass the same grounding checks; others are left as they were."""
+    """Apply polished wordings. Ones the fact checks question are kept and flagged on the bullet."""
     t = re.sub(r"^```(?:json)?\s*|\s*```$", "", (reply or "").strip(), flags=re.I | re.M)
     a, z = t.find("{"), t.rfind("}")
     try:
@@ -1173,13 +1186,14 @@ def apply_polish(content: dict, tex: dict, reply: str, avoid: list[str]) -> tupl
         src_texts = [srcs[i]["text"] for i in b.get("sources") or [] if i in srcs] + [b["text"]]
         context = " ".join([me.get("title") or "", me.get("org") or "", me.get("stack") or "", (e.get("tex") or {}).get("stack") or ""])
         probs = grounding(text, src_texts, context, me.get("blocked_numbers"))
-        if not text or probs or text == b["text"]:
+        if not text or text == b["text"]:
             continue
         est = sorted(set(estimated_numbers(text, src_texts[:-1], context)) - set(estimated_numbers(b["text"], src_texts[:-1], context))
                      | set(b.get("estimated") or []) & set(estimated_numbers(text, src_texts[:-1], context)))
         changes.append({"type": "ai_polish", "where": e.get("title") or "", "before": b["text"], "after": text,
-                        "fact_ids": b["fact_ids"], "reason": "Reworded to fill its lines cleanly in the PDF (same facts)."})
-        b.update(text=text, bold=[x for x in bold if x in text], latex=None, edited=True, estimated=est,
+                        "fact_ids": b["fact_ids"], "reason": "Reworded to fill its lines cleanly in the PDF"
+                        + (". Fact check flagged: " + "; ".join(probs) + ". Make sure it's accurate." if probs else " (same facts).")})
+        b.update(text=text, bold=[x for x in bold if x in text], latex=None, edited=True, estimated=est, flags=probs,
                  notes=bullet_rules(text, s["kind"], avoid))
     return c, changes
 
@@ -1288,7 +1302,11 @@ def readiness(content: dict, job: dict, parsed: dict, tex: dict | None) -> dict:
     unlinked = [b for _, _, b in shown_bullets(content) if not b.get("fact_ids") and not b.get("sources")]
     add("Every claim traces to your master", not unlinked,
         ("All bullets cite your master." if not unlinked else f"{len(unlinked)} bullet(s) not linked to your master.")
-        + (f" {refused} AI suggestion(s) were refused and reverted." if refused else ""))
+        + (f" {refused} AI suggestion(s) weren't used." if refused else ""))
+    flagged = [(e.get("title"), b) for _, e, b in shown_bullets(content) if b.get("flags")]
+    if flagged:
+        add("AI bullets the fact check questioned", False,
+            "; ".join(f"{t}: {', '.join(b['flags'])}" for t, b in flagged) + ". They're kept; make sure each is accurate.", "warn")
     fname = resume_filename(c.get("name") or "", (job or {}).get("title") or "")
     add("Upload file name", True, fname)
     ok = sum(1 for i in items if i["status"] == "ok")
@@ -1466,7 +1484,7 @@ def ingest_reply(db: DB, cfg, app_id: int, reply: str, source: str) -> dict:
     plan["source"] = source
     vid = build_version(db, cfg, app_id, plan, origin=f"AI tailor ({source})")
     n = sum(len(pe["bullets"]) for pe in plan["entries"])
-    return {"version_id": vid, "bullets": n, "rejected": len(plan["rejected"])}
+    return {"version_id": vid, "bullets": n, "rejected": len(plan["rejected"]), "flagged": len(plan["flagged"])}
 
 
 def claude_code_asker(cfg, runner=None):
@@ -1502,7 +1520,8 @@ def tailor_with(db: DB, cfg, app_id: int, ask, source: str) -> dict:
     plan = validate_plan(tex, parse_reply(reply), get_preferences(db)["avoid_words"], job["title"] or "")
     plan["source"] = source
     vid = build_version(db, cfg, app_id, plan, origin=f"AI tailor ({source})", polish_fn=ask)
-    return {"version_id": vid, "bullets": sum(len(pe["bullets"]) for pe in plan["entries"]), "rejected": len(plan["rejected"])}
+    return {"version_id": vid, "bullets": sum(len(pe["bullets"]) for pe in plan["entries"]), "rejected": len(plan["rejected"]),
+            "flagged": len(plan["flagged"])}
 
 
 def tailor_with_claude_code(db: DB, cfg, app_id: int, runner=None) -> dict:

@@ -248,7 +248,7 @@ def store(db: DB, app_id: int, checked: list[dict], source: str) -> dict:
                     db.run("INSERT INTO questions (application_id, fact_id, kind, prompt, context, status, created_at) VALUES (?,?,?,?,?,?,?)",
                            app_id, fid, "ai", c["question"], c["entry_label"], "open", now())
     ok = sum(1 for c in checked if not c["problems"])
-    return {"total": len(checked), "ok": ok, "discarded": len(checked) - ok}
+    return {"total": len(checked), "ok": ok, "flagged": len(checked) - ok}
 
 
 def ingest_reply(db: DB, app_id: int, reply: str, source: str) -> dict:
@@ -333,13 +333,13 @@ def pending(db: DB, app_id: int) -> list[dict]:
                 r["stale"] = True
             else:
                 r["combined_texts"].append(b2["text"])
-        r["ok"] = not r["problems"] and not r["stale"]
+        r["ok"] = not r["stale"]  # fact-check findings are shown as warnings; you decide
         out.append(r)
     return out
 
 
 def accept(db: DB, app_id: int, ids: list[int]) -> int | None:
-    """Apply the chosen suggestions as one new version. Only suggestions that passed every check can be applied."""
+    """Apply the chosen suggestions as one new version. Fact-check findings don't block; they're noted in the change log."""
     rows = {r["id"]: r for r in pending(db, app_id)}
     chosen = [rows[i] for i in ids if i in rows and rows[i]["ok"]]
     if not chosen:
@@ -363,7 +363,8 @@ def accept(db: DB, app_id: int, ids: list[int]) -> int | None:
         changes.append({"type": "ai_rewrite", "where": _entry_label(e), "before": " + ".join([b["text"]] + merged),
                         "after": r["suggestion"], "fact_ids": fids,
                         "reason": "AI rewrite you accepted" + (f": {r['rationale']}" if r["rationale"] else ".") +
-                                  " Checked: no numbers, tools or leadership claims beyond the linked facts."})
+                                  (" Fact check flagged: " + "; ".join(r["problems"]) + "; you applied it anyway." if r["problems"]
+                                   else " Checked: no numbers, tools or leadership claims beyond the linked facts.")})
         b.update({"text": r["suggestion"], "fact_ids": fids, "ai_rewrite": True, "edited": True,
                   "notes": check_bullet(r["suggestion"], prefs["avoid_words"], s["kind"]),
                   "competencies": competencies_of(r["suggestion"]), "responsibility": is_responsibility(r["suggestion"])})

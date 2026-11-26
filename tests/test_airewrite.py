@@ -58,7 +58,7 @@ def test_parse_reply_tolerates_fences_and_chatter():
         AI.parse_reply("   ")
 
 
-def test_checks_reject_ungrounded_rewrites(db, app_id):
+def test_checks_flag_ungrounded_rewrites(db, app_id):
     P.save_preferences(db, "Senior Data Analyst", "senior", "", "any", "", avoid_words="synergy")
     res = AI.ingest_reply(db, app_id, reply(
         {"bullet_id": RECON, "text": "Automated invoice reconciliation in Python and Postgres, cutting monthly close by 67% (6 to 2 days)"},
@@ -66,7 +66,7 @@ def test_checks_reject_ungrounded_rewrites(db, app_id):
         {"bullet_id": POS, "text": "Led analysis of point-of-sale data in Excel and SQL to find slow-moving inventory across 40 stores"},
         {"bullet_id": PRESENT, "text": "Presented monthly category performance findings to store managers, creating synergy"},
     ), "paste")
-    assert res == {"total": 4, "ok": 1, "discarded": 3}
+    assert res == {"total": 4, "ok": 1, "flagged": 3}
     rows = by_key(db, app_id)
     p = {k: " ".join(r["problems"]) for k, r in rows.items()}
     # 6 -> 2 days is a 67% cut: a derived estimate is allowed, and flagged for you to defend
@@ -74,12 +74,16 @@ def test_checks_reject_ungrounded_rewrites(db, app_id):
     assert "power bi" in p[DASH].lower()
     assert "leadership" in p[POS] and "led" in p[POS]
     assert "synergy" in p[PRESENT]
-    failing = [r["id"] for r in AI.pending(db, app_id) if r["problems"]]
-    assert not AI.accept(db, app_id, failing)  # nothing failing can be applied
-    # Changing a figure the facts state is still refused.
+    # Changing a figure the facts state is flagged too.
     res = AI.ingest_reply(db, app_id, reply(
         {"bullet_id": RECON, "text": "Automated invoice reconciliation with Python and Postgres, cutting monthly close from 6 days to 1 days"}), "paste")
-    assert res["discarded"] == 1 and "changes a number" in " ".join(by_key(db, app_id)[RECON]["problems"])
+    assert res["flagged"] == 1 and "changes a number" in " ".join(by_key(db, app_id)[RECON]["problems"])
+    # Flagged suggestions can still be applied if you decide they're accurate; the change log says so.
+    flagged = [r for r in AI.pending(db, app_id) if r["problems"]]
+    assert flagged and all(r["ok"] for r in flagged)
+    assert AI.accept(db, app_id, [r["id"] for r in flagged])
+    log = current_version(db, app_id)["changes"]
+    assert any("Fact check flagged" in c.get("reason", "") for c in log)
 
 
 def test_team_attribution_kept():
@@ -112,7 +116,7 @@ def test_combine_only_within_one_entry(db, app_id):
         {"bullet_id": DASH, "combine_with": [POS], "text": "Built a Tableau dashboard suite for 14 regional depots"},
     ), "paste")
     r = by_key(db, app_id)[DASH]
-    assert not r["ok"] and "same entry" in " ".join(r["problems"])
+    assert "same entry" in " ".join(r["problems"]) and r["combine"] == []  # flagged, and never merges across entries
 
 
 def test_accept_applies_new_version_and_clears_approval(db, cfg, app_id):

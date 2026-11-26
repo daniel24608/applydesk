@@ -127,20 +127,22 @@ def ai_reply(**over):
     return json.dumps(data)
 
 
-def test_validate_plan_reverts_ungrounded_wording():
+def test_validate_plan_keeps_and_flags_ungrounded_wording():
     m = model()
     plan = TX.validate_plan(m, TX.parse_reply("Here you go:\n```json\n" + ai_reply() + "\n```"), [])
     by = {pe["id"]: pe for pe in plan["entries"]}
     job, queue, bike = entry(m, "Example Logistics"), entry(m, "Queue Simulator"), entry(m, "Bike Share")
     good = by[job["id"]]["bullets"][0]
     assert not good["problems"] and good["text"].endswith("Docker") and good["bold"] == ["40%", "2,000+ shipments/week"]
+    raw = json.loads(ai_reply())
     retired = by[job["id"]]["bullets"][1]  # 55% only appears in a RETIRED comment
-    assert retired["reverted"] and retired["text"] == job["bullets"][1]["text"]
-    assert any("55" in p for p in retired["problems"])
+    assert retired["text"] == TX.split_bold(raw["entries"][1]["bullets"][1]["text"])[0]  # AI wording kept...
+    assert any("55" in p for p in retired["problems"])  # ...and flagged
     k8s = by[queue["id"]]["bullets"][1]
-    assert k8s["reverted"] and any("kubernetes" in p.lower() for p in k8s["problems"])
+    assert "Kubernetes" in k8s["text"] and any("kubernetes" in p.lower() for p in k8s["problems"])
     led = by[bike["id"]]["bullets"][0]
-    assert led["reverted"] and any("leadership" in p for p in led["problems"])
+    assert any("leadership" in p for p in led["problems"])
+    assert {f["where"] for f in plan["flagged"]} >= {TX._entry_label(job), TX._entry_label(queue), TX._entry_label(bike)}
     assert by[queue["id"]]["heading"]["title"] == "Message Queue Simulator in C++"
     assert by[bike["id"]]["heading"] is None  # a free-form project title must keep the project's name
     assert plan["skills"][0]["items"] == ["Python", "C++", "SQL"]  # Rust isn't in the master
@@ -209,7 +211,7 @@ def test_ai_paste_builds_checked_one_page_version(cfg):
     assert "Reply with ONLY one JSON object" in page and "AUTHOR&#39;S NOTES" in page and "DO NOT USE" in page
     r = c.post(f"/applications/{aid}/tailor", data={"action": "paste", "reply": ai_reply()}, follow_redirects=True)
     body = r.data.decode()
-    assert "Tailored with Claude" in body and "reverted to your master wording" in body
+    assert "Tailored with Claude" in body and "flagged by the fact check and kept" in body
     with app.app_context():
         ver = current_version(app.get_db(), aid)
     content = ver["content"]
@@ -217,7 +219,8 @@ def test_ai_paste_builds_checked_one_page_version(cfg):
     secs = {s["heading"]: s for s in content["sections"]}
     texts = [b["text"] for e in secs["Experience"]["entries"] for b in e["bullets"] if b["include"]]
     assert any("owning a Python ledger service" in t for t in texts)
-    assert not any("55%" in t for t in texts)
+    retired = [b for e in secs["Experience"]["entries"] for b in e["bullets"] if "55%" in b["text"]]
+    assert retired and all(any("retired" in f for f in b["flags"]) for b in retired)  # kept, but flagged for you
     projects = [e for e in secs["Projects"]["entries"] if e["include"]]
     assert projects[0]["title"] == "Message Queue Simulator in C++"
     assert not next(e for e in secs["Projects"]["entries"] if e["title"] == "Recipe Recommender")["include"]
@@ -225,7 +228,7 @@ def test_ai_paste_builds_checked_one_page_version(cfg):
     assert [ln["include"] for ln in secs["Activities"]["lines"]] == [False, True]
     edu = secs["Education"]["entries"][0]["bullets"][0]
     assert edu["text"] == "Relevant Coursework: Operating Systems, Database Systems"
-    assert any(c_["type"] == "ai_rewrite" for c_ in ver["changes"]) and any(c_["type"] == "ai_reverted" for c_ in ver["changes"])
+    assert any(c_["type"] == "ai_rewrite" for c_ in ver["changes"]) and any("Fact check flagged" in c_.get("reason", "") for c_ in ver["changes"])
     tex = TR.content_to_tex(content)
     assert "Message Queue Simulator in C++" in tex and "Recipe Recommender" not in tex
     # Editing a bullet keeps its bold phrases and the page fit is re-checked on demand.
@@ -260,7 +263,7 @@ def test_claude_code_tailor_runs_plan_then_polish(db, cfg, monkeypatch):
         return subprocess.CompletedProcess(argv, 0, json.dumps({"type": "result", "is_error": False, "result": result}), "")
 
     res = TX.tailor_with_claude_code(db, cfg, aid, runner=runner)
-    assert res["bullets"] >= 5 and res["rejected"] >= 3
+    assert res["bullets"] >= 5 and res["rejected"] + res["flagged"] >= 3
     assert "TRUTHFULNESS" in prompts[0] and "Northwind Freight" in prompts[0]
     ver = current_version(db, aid)
     assert ver["origin"] == "AI tailor (claude_code)" and ver["content"]["page_fit"]["pages"] == 1
@@ -341,7 +344,7 @@ def test_core_title_and_file_name():
         "Robin_Example_Backend_Software_Engineer_2026.pdf"
 
 
-def test_estimated_numbers_allowed_but_flagged_and_changed_numbers_refused():
+def test_estimated_numbers_and_changed_numbers_are_flagged_not_refused():
     m = model()
     job, queue = entry(m, "Example Logistics"), entry(m, "Queue Simulator")
     raw = json.loads(ai_reply())
@@ -352,9 +355,9 @@ def test_estimated_numbers_allowed_but_flagged_and_changed_numbers_refused():
     plan = TX.validate_plan(m, raw, [], "Backend Software Engineer, New Grad")
     by = {pe["id"]: pe for pe in plan["entries"]}
     est = by[job["id"]]["bullets"][1]
-    assert not est.get("reverted") and est["estimated"] == ["12"]  # new number kept, marked for you to defend
+    assert not est["problems"] and est["estimated"] == ["12"]  # new number kept, marked for you to defend
     changed = by[queue["id"]]["bullets"][0]
-    assert changed["reverted"] and any("1.2M became 2.4M" in p for p in changed["problems"])
+    assert "2.4M" in changed["text"] and any("1.2M became 2.4M" in p for p in changed["problems"])
     assert plan["title_suggestions"][0]["title"] == "Backend Software Engineer Intern"
     assert "headline" not in plan  # Rust isn't in the master
     assert any(r["where"] == "Headline" for r in plan["rejected"])
@@ -418,6 +421,20 @@ def test_implied_terms_allow_accurate_mirroring():
     src = ["Cut entry time by owning a Python extraction pipeline from PyTorch training to a production FastAPI service"]
     assert TX.grounding("Built a Python data pipeline and REST API for machine learning inference", src, "", []) == []
     assert TX.grounding("Built a Kubernetes data pipeline", src, "", [])  # still refuses tools the sources don't show
+
+
+def test_models_and_tasks_imply_their_field():
+    src = ["Reached 83% mean accuracy across 690K+ gameplay snapshots by training a YOLOv4 model on custom-annotated "
+           "League of Legends footage to classify enemy unit formations live"]
+    bullet = ("Trained a YOLOv4 computer vision model to 83% mean accuracy across 690K+ annotated gameplay snapshots, "
+              "classifying enemy unit formations from live frames")
+    assert TX.grounding(bullet, src, "", []) == []
+    assert TX.grounding("Built a deep learning and machine learning pipeline", src, "", []) == []
+    assert TX.grounding("Applied natural language processing to chat logs", src, "", [])  # a vision project isn't NLP
+    nlp = ["Fine-tuned BERT with Hugging Face to tag support tickets"]
+    assert TX.grounding("Built a natural language processing model", nlp, "", []) == []
+    assert TX.grounding("Built a computer vision model", nlp, "", [])
+    assert TX.grounding("Used computer vision to grade answers", ["Wrote a React quiz app"], "", [])
 
 
 def test_everyday_tools_are_skills_only():

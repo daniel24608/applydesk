@@ -435,6 +435,7 @@ def edit_version(db: DB, app_id: int, form: dict) -> int:
                 changes.append({"type": "user_edit", "before": b["text"], "after": new, "fact_ids": b["fact_ids"], "reason": "Edited by you."})
                 b["text"] = new
                 b["edited"] = True
+                b.pop("flags", None)  # you wrote this wording; the AI fact-check flag no longer applies
             if inc != b["include"]:
                 changes.append({"type": "user_include" if inc else "user_exclude", "before": b["text"], "after": "",
                                 "fact_ids": b["fact_ids"], "reason": "Changed by you."})
