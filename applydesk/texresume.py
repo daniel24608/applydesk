@@ -782,7 +782,8 @@ def _serif_fonts():
     sets = [("/usr/share/fonts/truetype/liberation/LiberationSerif-%s.ttf", ("Regular", "Bold", "Italic", "BoldItalic")),
             ("/usr/share/fonts/truetype/dejavu/DejaVuSerif%s.ttf", ("", "-Bold", "-Italic", "-BoldItalic")),
             ("C:/Windows/Fonts/times%s.ttf", ("", "bd", "i", "bi")),
-            ("/Library/Fonts/Times New Roman%s.ttf", ("", " Bold", " Italic", " Bold Italic"))]
+            ("/Library/Fonts/Times New Roman%s.ttf", ("", " Bold", " Italic", " Bold Italic")),
+            ("/System/Library/Fonts/Supplemental/Times New Roman%s.ttf", ("", " Bold", " Italic", " Bold Italic"))]
     for pat, sfx in sets:
         paths = [pat % s for s in sfx]
         if all(Path(p).exists() for p in paths):
@@ -820,7 +821,9 @@ def fallback_pdf(content: dict, path: Path) -> Path:
     small = ParagraphStyle("s", fontName=R, fontSize=10, leading=12, alignment=1)
     head = ParagraphStyle("h", fontName=R, fontSize=13, leading=15, spaceBefore=4)
     body = ParagraphStyle("b", fontName=R, fontSize=10, leading=11.6)
-    bul = ParagraphStyle("u", parent=body, leftIndent=0.35 * inch, bulletIndent=0.2 * inch, spaceAfter=0.5)
+    from .render import bullet_font
+    bul = ParagraphStyle("u", parent=body, leftIndent=0.35 * inch, bulletIndent=0.2 * inch, spaceAfter=0.5,
+                         bulletFontName=bullet_font(R))
     left_b = ParagraphStyle("lb", fontName=B, fontSize=11, leading=13)
     right = ParagraphStyle("r", fontName=R, fontSize=11, leading=13, alignment=2)
     left_i = ParagraphStyle("li", fontName=I, fontSize=10, leading=12)
