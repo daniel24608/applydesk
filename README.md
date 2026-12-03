@@ -86,7 +86,7 @@ It returns a plan with each bullet's sources and a page-wide rank. Code then che
 - drops team attribution;
 - uses an avoid-listed word.
 
-**Estimated numbers.** Claude may quantify impact with the biggest figure you could defend in an interview, or derive one from stated figures (300+/day → 6,000+/month). Every number that isn't in your master is kept but marked **"estimated: be ready to defend"** in the editor and listed in the checklist, so nothing goes out unseen.
+**Build and download from a pasted reply.** Paste the complete reply from Claude and click **Build and download resume**. ApplyDesk restores source wording for flagged rewrites and figures absent from the cited material, then prioritizes examples of required skills while fitting the page. It checks the rendered attachment in the selected PDF or DOCX format and offers those same checked bytes for download. The result shows missing terms, qualifications to verify, and the result from a benchmark when one is configured. If the LaTeX output cannot be verified, ApplyDesk checks a plain-layout PDF instead. A local extraction check leaves employer ATS results unverified.
 
 **Job titles and headline.** Organizations and dates never change. A job title changes only to a heading variant your master lists. Claude may suggest a better-matching title (e.g. "Software Engineer Intern" for a SWE posting), and it's applied only if you click **Use this title**. If no entry title contains the posting's title, a one-line headline under your name carries it (e.g. `Software Engineer | Python · C++ · SQL`), because recruiters and ATS search by title. Skills and coursework can only be reordered or trimmed from the master. A project title can be reworded if it keeps the project's name.
 

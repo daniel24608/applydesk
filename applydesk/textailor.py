@@ -226,7 +226,7 @@ def default_headline(tex: dict, parsed: dict, job_title: str) -> str | None:
 # AI prompt
 # ---------------------------------------------------------------------------
 
-RULES = """You are a senior technical recruiter and resume writer. Tailor the candidate's MASTER resume (below) to ONE job posting. Your output becomes a {pages}-page resume rendered in the candidate's own LaTeX template (single column, exported to PDF). A program checks every claim against the master: tools, titles and responsibilities must come from it, and estimated numbers are flagged for the candidate to confirm.
+RULES = """You are a senior technical recruiter and resume writer. Tailor the candidate's MASTER resume (below) to ONE job posting. Your output becomes a resume targeted to {pages} page(s). Use the master as evidence for every claim, including tools, titles, responsibilities and numbers.
 
 The resume must survive three readers: (1) the ATS parser and its keyword ranking, (2) a recruiter's 7-second skim of the bold titles, technologies and numbers, (3) an engineer who will ask the candidate to defend every noun, number and acronym on it.
 
@@ -238,20 +238,20 @@ SELECTION (halo effect: the strongest, most relevant evidence goes where it's se
 ATS KEYWORDS
 4. Exact job title: the posting's title is "{core_title}". {title_rule}
 5. Mirror the posting's exact wording for skills, tools and concepts when the sources support it (posting says "model serving", source says "served via FastAPI" -> "model serving via FastAPI").
-6. Each of the posting's top 5 skills that the master supports should appear 2-3 times on the page: in Skills AND in at least one bullet that shows it in use. Skills are the index; bullets are the proof. Exception: everyday tools every engineer uses (Git, Linux, Bash, Jira) belong in Skills only. Never write them into bullets or suggest adding them.
+6. Give each supported required qualification its strongest example. Keep distinct required qualifications visible before repeating any one skill. Use the Skills section for tools the master lists, and use experience or project bullets to show those tools in context when supported. Everyday tools such as Git, Linux, Bash, Jira can stay in Skills unless the posting specifically asks how they were used.
 7. Acronyms: when the posting uses a term that has an acronym, write the full form with the acronym in parentheses the first time it appears on the page, then just the acronym: "machine learning (ML)", "Amazon Web Services (AWS)", "continuous integration/continuous deployment (CI/CD)", "natural language processing (NLP)", "large language models (LLMs)".
 8. Never stuff keywords or list a skill the master doesn't show. A required skill the master can't support goes in keywords_missing.
 
 BULLET RULES
 9. Defensible formula: strong past-tense action verb + the system and what the candidate did with which technology + the constraint or scale + the measurable result. With a metric, lead with the result: "Cut X by Y% by doing Z" (XYZ form). Ongoing work ("In Progress") uses present tense.
-10. Every bullet should carry a number. Use the sources' numbers first. When a source gives none, you may quantify the impact with the biggest figure the candidate could defend in an interview from what the sources describe (scale, users, time saved, volume), or derive one from stated figures (300+ documents/day -> 6,000+ documents/month). A number the sources state must stay exactly as stated. Never use a number from DO NOT USE.
+10. Use numbers explicitly stated in the cited sources and preserve their scope, units and meaning. When the source gives no number, describe the supported outcome, scope or method in words. Never use a number from DO NOT USE.
 11. Bold with **double asterisks** the key metric(s) AND the 1-2 posting technologies the bullet proves, so a skimming recruiter sees stack and impact. At most 3 bold phrases per bullet; never bold whole clauses.
 12. Lines must end near the right margin: one full line (about 95-110 characters) or two full lines (about 190-215 characters). Never a line holding only a few words; never three lines.
 13. Builder, not bystander: precise verbs (built, cut, raised, designed, deployed, diagnosed, benchmarked, automated, shipped...). Never Helped, Worked on, Assisted, Participated, Responsible for, Utilized, "demonstrated proficiency" or "proven track record". No first person, filler or clichés.
 14. Vary opening verbs: no verb opens more than two bullets on the page, or two bullets in one entry.
 
 TRUTHFULNESS (hard rules: a program checks every bullet and flags violations to the candidate)
-15. Each bullet lists "sources": ids (B... primary bullets, A... alternate wordings) of the SAME entry whose facts it uses. Use only those facts for tools, technologies and responsibilities. Numbers follow rule 10; every number not in the sources is shown to the candidate as an estimate to confirm.
+15. Each bullet lists "sources": ids (B... primary bullets, A... alternate wordings) of the SAME entry whose facts it uses. Use those facts for tools, technologies, responsibilities and numbers.
 16. Never use anything under DO NOT USE. Never combine numbers the notes say were measured under different conditions.
 17. Leadership verbs (led, managed, mentored, owned, spearheaded...) only when the sources say so. Keep team attribution when the sources describe team work.
 18. Organizations and dates never change. A job title changes only to one of its HEADING OPTIONS. If a different title would match this posting better and is defensible from the role's bullets (e.g. "Machine Learning Engineer Intern" -> "Software Engineer Intern" for a software engineering posting), put it in "title_suggestions"; the candidate decides, so don't apply it yourself.
@@ -956,15 +956,15 @@ def fit_tex(content: dict, target: int = 1) -> tuple[dict, list[dict]]:
                 if s["kind"] == "education" or b.get("keep"):
                     protected.add(key)
                 else:
-                    cands.append((b.get("rank", 999), key))
+                    cands.append((not b.get("required_evidence"), b.get("rank", 999), key))
             if s["kind"] == "experience" and inc:
-                best = min(inc, key=lambda x: x[1].get("rank", 999))[0]
+                best = min(inc, key=lambda x: (not x[1].get("required_evidence"), x[1].get("rank", 999)))[0]
                 protected.add((si, ei, best))
-    cands = sorted([c for c in cands if c[1] not in protected])
+    cands = sorted([c for c in cands if c[2] not in protected])
 
     def trial(k: int) -> dict:
         c = _copy(base)
-        keep = protected | {key for _, key in cands[:k]}
+        keep = protected | {key for _, _, key in cands[:k]}
         for si, s in enumerate(c["sections"]):
             for ei, e in enumerate(s.get("entries", []) or []):
                 if not e.get("include", True):
@@ -976,7 +976,8 @@ def fit_tex(content: dict, target: int = 1) -> tuple[dict, list[dict]]:
                     any_on = any_on or b.get("include")
                 on = [b for b in e["bullets"] if b.get("include")]
                 planned = [b for b in e["bullets"] if b.get("include") or b.get("fit_cut")]
-                if s["kind"] == "projects" and len(on) == 1 and len(planned) >= 2 and not any(b.get("keep") for b in on):
+                if (s["kind"] == "projects" and len(on) == 1 and len(planned) >= 2
+                        and not (on[0].get("keep") or on[0].get("required_evidence"))):
                     on[0]["include"], on[0]["fit_cut"] = False, True  # a lone bullet reads as filler: drop the project
                     any_on = False
                 if not any_on and s["kind"] not in ("education", "experience"):
@@ -1018,7 +1019,7 @@ def fit_tex(content: dict, target: int = 1) -> tuple[dict, list[dict]]:
                                 "fact_ids": [f for b in e["bullets"] for f in b["fact_ids"]],
                                 "reason": f"Left out to fit {target} page{'s' if target != 1 else ''} (fewer than two of its "
                                           "bullets fit). Re-check “include entry” in the editor to restore it."})
-    for _, (si, ei, bi) in cands[k:]:
+    for _, _, (si, ei, bi) in cands[k:]:
         e = out["sections"][si]["entries"][ei]
         b = e["bullets"][bi]
         changes.append({"type": "fit_cut", "where": " — ".join(x for x in (e.get("title"), e.get("org")) if x),
@@ -1368,6 +1369,56 @@ def _contact(db: DB, tex: dict) -> dict:
             "links": p.get("links_list") or mc.get("links", [])}
 
 
+def prioritize_required_evidence(content: dict, parsed: dict, tex: dict) -> list[dict]:
+    """Keep the strongest supported example for each recognizable required skill in the running."""
+    from .tailor import relevance, requirement_index
+
+    required = set(parsed.get("essential_terms") or [])
+    if not required:
+        return []
+    idx = requirement_index({"essential": parsed["essential"]})
+    candidates = []
+    for section in content["sections"]:
+        if section["kind"] not in ("experience", "projects", "leadership"):
+            continue
+        for entry in section.get("entries", []):
+            for bullet in entry["bullets"]:
+                terms = required & set(find_terms(bullet["text"], strict=True))
+                if bullet.get("fact_ids") and terms:
+                    candidates.append((entry, bullet, terms, relevance(bullet["text"], idx)))
+    candidates.sort(key=lambda c: (-c[3], not (c[0]["include"] and c[1]["include"]), c[1]["rank"]))
+    covered, changes = set(), []
+    for entry, bullet, terms, _ in candidates:
+        if not (terms - covered):
+            continue
+        covered.update(terms)
+        if not (entry["include"] and bullet["include"]):
+            changes.append({"type": "required_evidence", "where": entry["title"], "before": "", "after": bullet["text"],
+                            "fact_ids": bullet["fact_ids"], "reason": "Restored evidence for a required skill."})
+        entry["include"] = bullet["include"] = bullet["required_evidence"] = True
+        bullet.pop("capped", None)
+
+    skills = next((s["skills"] for s in content["sections"] if "skills" in s), None)
+    master_skills = next((s["groups"] for s in tex["sections"] if s.get("type") == "skills"), None)
+    if skills is not None and master_skills:
+        groups = {g["label"]: g for g in skills}
+        listed = set(find_terms(", ".join(item["text"] for g in skills for item in g["items"]), strict=True))
+        for group in master_skills:
+            for item, fact_id in zip(group["items"], group.get("fact_ids") or []):
+                terms = set(find_terms(item, strict=True))
+                if not fact_id or not (terms & (required - listed)):
+                    continue
+                label = group["label"]
+                if label not in groups:
+                    groups[label] = {"label": label, "items": []}
+                    skills.append(groups[label])
+                groups[label]["items"].append({"text": item, "fact_ids": [fact_id], "matched": True})
+                listed.update(terms)
+                changes.append({"type": "required_evidence", "where": "Skills", "before": "", "after": item,
+                                "fact_ids": [fact_id], "reason": "Restored a required skill from your master."})
+    return changes
+
+
 def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: str = "generated", polish_fn=None) -> int:
     """Turn a plan (AI or no-AI) into a fitted resume version. With polish_fn (a function that sends a
     prompt to Claude and returns the reply), bullets the PDF shows as widows or overlong get one rewrite pass."""
@@ -1386,6 +1437,8 @@ def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: st
     content, changes = plan_to_content(tex, plan, _contact(db, tex), avoid, master["id"])
     content["job_id"] = job["id"]
     changes += expand_skill_acronyms(content, job["description"] or "")
+    if plan["source"] == "paste":
+        changes += prioritize_required_evidence(content, parsed, tex)
     content["meta"] = {"job_title": core_title(job["title"] or ""), "company": job["company"] or "",
                        "keywords": [i["text"] for s in content["sections"] for g in s.get("skills", []) or [] for i in g["items"]][:12]}
     content, fit_changes = fit_tex(content, page_target(cfg))
@@ -1482,6 +1535,24 @@ def ingest_reply(db: DB, cfg, app_id: int, reply: str, source: str) -> dict:
     job = db.one("SELECT j.title FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", app_id)
     plan = validate_plan(tex, parse_reply(reply), get_preferences(db)["avoid_words"], job["title"] or "")
     plan["source"] = source
+    if source == "paste":
+        entries = {e["id"]: e for _, e in iter_entries(tex)}
+        for selection in plan["entries"]:
+            entry = entries[selection["id"]]
+            sources = entry_sources(entry)
+            bullets = []
+            for item in selection["bullets"]:
+                problems = item["problems"] + [f"Number absent from the cited material ({n})" for n in item["estimated"]]
+                if problems:
+                    original = sources[item["sources"][0]]
+                    plan["rejected"].append({"where": _entry_label(entry), "text": item["text"],
+                                             "problems": problems, "reverted_to": original["text"]})
+                    item = {**item, "sources": item["sources"][:1], "text": original["text"],
+                            "bold": original.get("bold") or [], "problems": [], "estimated": []}
+                if not any(b["text"] == item["text"] for b in bullets):
+                    bullets.append(item)
+            selection["bullets"] = bullets
+        plan["flagged"] = []
     vid = build_version(db, cfg, app_id, plan, origin=f"AI tailor ({source})")
     n = sum(len(pe["bullets"]) for pe in plan["entries"])
     return {"version_id": vid, "bullets": n, "rejected": len(plan["rejected"]), "flagged": len(plan["flagged"])}

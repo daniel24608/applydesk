@@ -10,6 +10,7 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 from . import airewrite as AI
 from . import ats as ATS
 from . import drafting as D
+from . import final_resume as F
 from . import jobs as J
 from . import llm as L
 from . import packet as K
@@ -69,6 +70,28 @@ def fmt_dt(v):
 
 @bp.route("/")
 def dashboard():
+    d = db()
+    recent = d.all("SELECT a.id, j.title, j.company FROM applications a JOIN jobs j ON j.id=a.job_id "
+                   "ORDER BY a.updated_at DESC, a.id DESC LIMIT 10")
+    return render_template("tailoring.html", master=P.current_master(d), recent=recent)
+
+
+@bp.get("/tailoring/<int:aid>")
+def tailoring(aid):
+    d = db()
+    job = d.one("SELECT j.* FROM jobs j JOIN applications a ON j.id=a.job_id WHERE a.id=?", aid) or abort(404)
+    master = P.current_master(d)
+    tex = bool(TX.master_tex(master))
+    try:
+        prompt = TX.build_prompt(d, cfg(), aid) if tex else AI.build_prompt(d, aid)
+    except (TX.TailorTexError, AI.RewriteError) as exc:
+        prompt = ""
+        flash(str(exc), "warn")
+    return render_template("tailoring.html", aid=aid, job=job, prompt=prompt, tex=tex, master=master)
+
+
+@bp.get("/workspace")
+def workspace():
     d = db()
     S.recover_stale(d)
     master = P.current_master(d)
@@ -353,12 +376,19 @@ def jobs():
 @bp.post("/jobs/paste")
 def jobs_paste():
     f = request.form
+    simple = f.get("workflow") == "tailoring"
+    if simple and not P.current_master(db()):
+        flash("Upload your master resume first.", "warn")
+        return redirect(url_for("main.dashboard"))
     try:
         jid, created, msg = J.add_job(db(), title=f.get("title", ""), company=f.get("company", ""), description=f.get("description", ""),
                                       url=f.get("url") or None, location=f.get("location", ""))
     except ValueError as e:
         flash(str(e), "error")
-        return redirect(url_for("main.jobs"))
+        return redirect(url_for("main.dashboard" if simple else "main.jobs"))
+    if simple:
+        aid = W.create_application(db(), cfg(), jid)
+        return redirect(url_for("main.tailoring", aid=aid))
     flash(msg, "ok" if created else "warn")
     return redirect(url_for("main.job", jid=jid))
 
@@ -484,6 +514,7 @@ def _app_ctx(aid: int) -> dict:
     fit = jload(job["fit"], {}) or {}
     ver = current_version(d, aid)
     ats = ATS.latest_result(d, aid)
+    final_resume, _ = F.prepared(cfg(), app, ver) if ver else (None, None)
     manifest = K.current_packet(d, cfg(), aid)
     state = K.approval_state(d, cfg(), aid, manifest)
     pres = K.presentation_for(d, cfg(), aid)
@@ -491,7 +522,7 @@ def _app_ctx(aid: int) -> dict:
     return {
         "app": d.one("SELECT * FROM applications WHERE id = ?", aid), "job": job, "parsed": parsed, "fit": fit, "ver": ver,
         "versions": d.all("SELECT id, version, origin, created_at FROM resume_versions WHERE application_id = ? ORDER BY version DESC", aid),
-        "ats": ats, "claims": claims_report(d, ver["content"]) if ver else None,
+        "ats": ats, "final_resume": final_resume, "claims": claims_report(d, ver["content"]) if ver else None,
         "rubric": rubric_report(d, aid, ver["content"], parsed, ats, pres) if ver else [], "presentation": pres,
         "questions": d.all("SELECT q.*, f.text AS fact_text, nf.text AS new_text, nf.status AS new_status FROM questions q "
                            "LEFT JOIN facts f ON f.id = q.fact_id LEFT JOIN facts nf ON nf.id = q.created_fact_id "
@@ -519,6 +550,26 @@ def _messages(d, aid):
 @bp.route("/applications/<int:aid>")
 def application(aid):
     return render_template("application.html", **_app_ctx(aid))
+
+
+@bp.get("/applications/<int:aid>/final-resume/<int:vid>")
+def app_final_resume(aid, vid):
+    d = db()
+    app = d.one("SELECT * FROM applications WHERE id = ?", aid) or abort(404)
+    version = current_version(d, aid)
+    if not version or version["id"] != vid:
+        abort(404)
+    report, path = F.prepared(cfg(), app, version)
+    if not path:
+        abort(404)
+    if request.args.get("dl") == "1":
+        response = send_file(path, as_attachment=True, download_name=path.name)
+    else:
+        job = d.one("SELECT title, company FROM jobs WHERE id = ?", app["job_id"])
+        response = current_app.make_response(render_template("final_resume.html", app=app, job=job, ver=version,
+            final_resume=report, start_download=request.args.get("download") == "1"))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @bp.post("/applications/<int:aid>/resume")
@@ -549,10 +600,12 @@ def app_resume_pdf(aid):
     from .render import resume_pdf
     d = db()
     ver = current_version(d, aid) or abort(404)
-    job = d.one("SELECT j.title FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", aid) or {}
+    app = d.one("SELECT * FROM applications WHERE id = ?", aid)
+    job = d.one("SELECT title FROM jobs WHERE id = ?", app["job_id"])
     out = K.app_dir(cfg(), aid) / "preview-pdf"
     out.mkdir(parents=True, exist_ok=True)
-    p = resume_pdf(ver["content"], out / f"resume-v{ver['version']}.pdf")
+    _, checked = F.prepared(cfg(), app, ver)
+    p = checked if checked and checked.suffix == ".pdf" else resume_pdf(ver["content"], out / f"resume-v{ver['version']}.pdf")
     download = TX.resume_filename(ver["content"].get("contact", {}).get("name") or "", job.get("title") or "")
     r = send_file(p, mimetype="application/pdf", as_attachment=request.args.get("dl") == "1", download_name=download,
                   max_age=0)
@@ -569,8 +622,12 @@ def app_resume_png(aid, page):
     ver = current_version(d, aid) or abort(404)
     out = K.app_dir(cfg(), aid) / "preview-pdf"
     out.mkdir(parents=True, exist_ok=True)
-    pdf = resume_pdf(ver["content"], out / f"resume-v{ver['version']}.pdf")
-    png = out / f"resume-v{ver['version']}-p{page}.png"
+    app = d.one("SELECT * FROM applications WHERE id = ?", aid)
+    report, checked = F.prepared(cfg(), app, ver)
+    checked_pdf = checked and checked.suffix == ".pdf"
+    pdf = checked if checked_pdf else resume_pdf(ver["content"], out / f"resume-v{ver['version']}.pdf")
+    cache_id = report["sha256"] if checked_pdf else f"v{ver['version']}"
+    png = out / f"resume-{cache_id}-p{page}.png"
     if not png.exists() or png.stat().st_mtime < pdf.stat().st_mtime:
         try:
             import pypdfium2 as pdfium
@@ -618,6 +675,8 @@ def app_tailor(aid):
             if res["rejected"]:
                 msg += f" {res['rejected']} other suggestion(s) couldn't be used (see below)."
             flash(msg, "ok")
+            if action == "paste":
+                return finish_resume(aid, res["version_id"])
         elif action in ("polish_claude", "polish_paste"):
             vid = (TX.repolish_version(d, cfg(), aid, ask=TX.claude_code_asker(cfg())) if action == "polish_claude"
                    else TX.repolish_version(d, cfg(), aid, reply=request.form.get("reply", "")))
@@ -636,7 +695,22 @@ def app_tailor(aid):
             flash("Rebuilt without AI from your master's primary bullets, ranked by relevance to this posting.", "ok")
     except (TX.TailorTexError, TR.TexCompileError) as e:
         flash(str(e), "error")
+        if request.form.get("workflow") == "tailoring":
+            return redirect(url_for("main.tailoring", aid=aid))
     return redirect(url_for("main.application", aid=aid) + "#tailor")
+
+
+def finish_resume(aid: int, version_id: int):
+    d = db()
+    version = current_version(d, aid)
+    if not version or version["id"] != version_id:
+        flash("The resume changed during export. Open the current version to download it.", "warn")
+        return redirect(url_for("main.application", aid=aid) + "#resume", code=303)
+    app = d.one("SELECT * FROM applications WHERE id = ?", aid)
+    job = d.one("SELECT * FROM jobs WHERE id = ?", app["job_id"])
+    report = F.prepare(d, cfg(), app, job, version)
+    download = None if report["issues"] else 1
+    return redirect(url_for("main.app_final_resume", aid=aid, vid=version_id, download=download), code=303)
 
 
 @bp.post("/applications/<int:aid>/bullet-to-fact")
@@ -727,7 +801,18 @@ def app_ai(aid):
     d = db()
     action = request.form.get("action", "")
     try:
-        if action in ("claude_code", "paste"):
+        if action == "paste_final":
+            res = AI.ingest_reply(d, aid, request.form.get("reply", ""), "paste", require_sourced_numbers=True)
+            ids = [r["id"] for r in AI.pending(d, aid) if r["ok"] and not r["problems"]]
+            vid = W.accept_ai_rewrites(d, aid, ids)
+            if vid:
+                vid = W.fit_resume(d, aid) or vid
+            else:
+                vid = (current_version(d, aid) or abort(404))["id"]
+            if res["flagged"]:
+                flash(f"Kept the original wording for {res['flagged']} suggestion(s) that need review.", "warn")
+            return finish_resume(aid, vid)
+        elif action in ("claude_code", "paste"):
             res = (AI.rewrite_with_claude_code(d, cfg(), aid) if action == "claude_code"
                    else AI.ingest_reply(d, aid, request.form.get("reply", ""), "paste"))
             if not res["total"]:
@@ -749,6 +834,8 @@ def app_ai(aid):
             flash("Dismissed.", "ok")
     except AI.RewriteError as e:
         flash(str(e), "error")
+        if request.form.get("workflow") == "tailoring":
+            return redirect(url_for("main.tailoring", aid=aid))
     return redirect(url_for("main.application", aid=aid) + "#ai")
 
 

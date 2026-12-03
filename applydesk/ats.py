@@ -15,13 +15,14 @@ from __future__ import annotations
 import json
 import logging
 import shlex
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 from .db import DB, jdump, jload, now
 from .profile import confirmed_facts
-from .render import bullet_on, resume_docx, resume_lines
+from .render import bullet_on, extract_text, resume_docx, resume_lines, resume_pdf
 from .resume_parser import ALL_ACCEPTED, STANDARD_HEADINGS
 from .tailor import BROAD_CANONS, current_version, iter_bullets, save_version
 from .textutil import LEXICON, VARIANT_TO_CANON, find_terms, norm
@@ -40,8 +41,9 @@ def _same_word(a: str, b: str) -> bool:
     return sa == sb
 
 
-def manual_assessment(content: dict, parsed: dict) -> dict:
-    text = "\n".join(resume_lines(content))
+def manual_assessment(content: dict, parsed: dict, *, text: str | None = None) -> dict:
+    if text is None:
+        text = "\n".join(resume_lines(content))
     present = find_terms(text, strict=False)
     surface = parsed.get("terms", {})
     rows = []
@@ -179,11 +181,16 @@ def accurate_revisions(db: DB, content: dict, flags: list[dict], parsed: dict) -
 
 def run_ats(db: DB, cfg, app_id: int, workdir: Path) -> dict:
     """Run the benchmark if configured (with revise-and-retest), else the manual assessment."""
+    from .final_resume import prepared, resume_format
+
     app = db.one("SELECT * FROM applications WHERE id = ?", app_id)
     job = db.one("SELECT * FROM jobs WHERE id = ?", app["job_id"])
     parsed = jload(job["parsed"], {})
     ver = current_version(db, app_id)
-    manual = manual_assessment(ver["content"], parsed)
+    fmt = resume_format(app)
+    _, final_file = prepared(cfg, app, ver)
+    manual = manual_assessment(ver["content"], parsed, text=extract_text(final_file) if final_file else None)
+    manual["detail"]["attachment_format"] = fmt
     if not cfg.benchmark_cmd:
         rid = db.run("INSERT INTO ats_results (application_id, resume_version_id, mode, provider, score, threshold, passed, flags, detail, created_at) "
                      "VALUES (?,?,?,?,?,?,?,?,?,?)", app_id, ver["id"], "manual", manual["provider"], manual["score"], None, None,
@@ -194,17 +201,25 @@ def run_ats(db: DB, cfg, app_id: int, workdir: Path) -> dict:
     content = ver["content"]
     vid = ver["id"]
     result = None
-    for i in range(max(1, cfg.benchmark_max_iterations)):
+    attempts = 1 if final_file else max(1, cfg.benchmark_max_iterations)
+    for i in range(attempts):
         with tempfile.TemporaryDirectory(dir=workdir) as td:
-            f = resume_docx(content, Path(td) / "resume.docx")
-            payload = {"resume_text": "\n".join(resume_lines(content)), "job_description": job["description"],
+            f = Path(td) / (final_file.name if final_file else f"resume.{fmt}")
+            if final_file:
+                shutil.copyfile(final_file, f)
+            else:
+                (resume_pdf if fmt == "pdf" else resume_docx)(content, f)
+            extracted = extract_text(f)
+            headings = {s["heading"].strip().upper() for s in content["sections"]}
+            payload = {"resume_text": extracted, "job_description": job["description"],
                        "job_title": job["title"], "company": job["company"], "resume_file": str(f),
-                       "sections": [s["heading"] for s in content["sections"]]}
+                       "sections": [ln.strip() for ln in extracted.splitlines() if ln.strip().upper() in headings]}
             try:
                 result = run_benchmark_command(cfg.benchmark_cmd, payload, cfg.benchmark_timeout)
             except BenchmarkUnavailable as e:
                 log.warning("benchmark unavailable app=%s: %s", app_id, e)
-                detail = dict(manual["detail"], benchmark_error=str(e))
+                manual = manual_assessment(content, parsed, text=extracted)
+                detail = dict(manual["detail"], benchmark_error=str(e), attachment_format=fmt)
                 db.run("INSERT INTO ats_results (application_id, resume_version_id, mode, provider, score, threshold, passed, flags, detail, created_at) "
                        "VALUES (?,?,?,?,?,?,?,?,?,?)", app_id, vid, "manual", manual["provider"] + " (benchmark unavailable)",
                        manual["score"], None, None, jdump(manual["flags"]), jdump(detail), now())
@@ -213,7 +228,7 @@ def run_ats(db: DB, cfg, app_id: int, workdir: Path) -> dict:
                            "passed": result["passed"], "flags": len(result["flags"])})
         if result["passed"] and not result["flags"]:
             break
-        if i == cfg.benchmark_max_iterations - 1:
+        if i == attempts - 1:
             break
         content, changes, unfixable = accurate_revisions(db, content, result["flags"], parsed)
         if not changes:
@@ -223,7 +238,7 @@ def run_ats(db: DB, cfg, app_id: int, workdir: Path) -> dict:
     db.run("INSERT INTO ats_results (application_id, resume_version_id, mode, provider, score, threshold, passed, flags, detail, created_at) "
            "VALUES (?,?,?,?,?,?,?,?,?,?)", app_id, vid, "benchmark", cfg.benchmark_name, result["score"], result["threshold"],
            1 if result["passed"] else 0, jdump(result["flags"]),
-           jdump({"iterations": iterations, "manual": manual["detail"]}), now())
+           jdump({"iterations": iterations, "manual": manual["detail"], "attachment_format": fmt}), now())
     return latest_result(db, app_id)
 
 
@@ -233,6 +248,10 @@ def latest_result(db: DB, app_id: int) -> dict | None:
         r["flags"] = jload(r["flags"], [])
         r["detail"] = jload(r["detail"], {})
         cur = current_version(db, app_id)
+        stored_format = r["detail"].get("attachment_format")
         r["stale"] = bool(cur and cur["id"] != r["resume_version_id"])
+        if stored_format:
+            current_format = db.val("SELECT resume_format FROM applications WHERE id = ?", app_id)
+            r["stale"] |= stored_format != ("docx" if current_format == "docx" else "pdf")
         r["status_label"] = ("Passed" if r["passed"] == 1 else "Below threshold" if r["passed"] == 0 else "Unverified")
     return r

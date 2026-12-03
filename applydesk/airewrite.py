@@ -194,7 +194,7 @@ def check_rewrite(text: str, facts: list[str], avoid_words: list[str], kind: str
     return probs
 
 
-def validate(db: DB, app_id: int, rows: list[dict]) -> list[dict]:
+def validate(db: DB, app_id: int, rows: list[dict], *, require_sourced_numbers: bool = False) -> list[dict]:
     cur = current_version(db, app_id)
     items = {it["key"]: it for it in build_items(db, cur["content"])}
     avoid = get_preferences(db)["avoid_words"]
@@ -222,7 +222,9 @@ def validate(db: DB, app_id: int, rows: list[dict]) -> list[dict]:
         if changed:
             probs.append("changes a number in your facts (" + "; ".join(changed) + ")")
         est = estimated_numbers(r["text"], facts)
-        if est:
+        if est and require_sourced_numbers:
+            probs.append(f"Numbers absent from the linked facts: {', '.join(est)}.")
+        elif est:
             r["why"] = (r["why"] + " " if r["why"] else "") + f"Estimated number(s) not in your facts: {', '.join(est)}. Keep only if you can defend them."
         used.add(r["bullet_id"])
         used.update(combine)
@@ -251,8 +253,9 @@ def store(db: DB, app_id: int, checked: list[dict], source: str) -> dict:
     return {"total": len(checked), "ok": ok, "flagged": len(checked) - ok}
 
 
-def ingest_reply(db: DB, app_id: int, reply: str, source: str) -> dict:
-    return store(db, app_id, validate(db, app_id, parse_reply(reply)), source)
+def ingest_reply(db: DB, app_id: int, reply: str, source: str, *, require_sourced_numbers: bool = False) -> dict:
+    checked = validate(db, app_id, parse_reply(reply), require_sourced_numbers=require_sourced_numbers)
+    return store(db, app_id, checked, source)
 
 
 # ---------------------------------------------------------------------------

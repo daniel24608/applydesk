@@ -227,6 +227,12 @@ def test_paste_flow_over_http_and_no_text_in_logs(cfg, caplog, tmp_path):
     page = c.post(f"/applications/{aid}/ai", data={"action": "paste", "reply": "not json"}, follow_redirects=True).data.decode()
     assert "Couldn" in page
     assert good not in caplog.text and "store managers" not in caplog.text
+    final = c.post(f"/applications/{aid}/ai", data={"action": "paste_final", "reply": reply(
+        {"bullet_id": PRESENT, "text": "Presented findings for 91 stores to store managers"})})
+    assert final.status_code == 303 and "/final-resume/" in final.headers["Location"]
+    assert "Kept the original wording" in c.get(final.headers["Location"]).data.decode()
+    pdf = c.get(final.headers["Location"].split("?")[0] + "?dl=1")
+    assert pdf.status_code == 200 and pdf.mimetype == "application/pdf"
 
 
 def test_pdf_libraries_never_log_document_text(cfg, tmp_path, caplog):

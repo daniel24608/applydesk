@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Resume · {{ job.title }}{% endblock %}
+{% block content %}
+  <h1>{{ job.title }} <span class="muted">· {{ job.company }}</span></h1>
+  {% include "_final_resume.html" %}
+  <p><a href="{{ url_for('main.dashboard') }}">Tailor another resume</a></p>
+  <p><a href="{{ url_for('main.application', aid=app.id) }}#resume">Review or edit this application</a></p>
+{% endblock %}

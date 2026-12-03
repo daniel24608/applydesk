@@ -305,3 +305,12 @@ def test_previous_extraction_is_first_fallback(monkeypatch):
     notes = []
     lines = R._lines_from_pdf(SAMPLE / "fictional_resume_cs.pdf", notes)
     assert lines and "pdfplumber text" in notes[0]
+
+
+def test_extraction_requires_the_entire_line(tmp_path):
+    from applydesk.render import extraction_check
+
+    prefix = "Implemented an analytics dashboard with extensive documentation and reusable procedures for the support team"
+    exported = tmp_path / "resume.txt"
+    exported.write_text(prefix)
+    assert not extraction_check(exported, [prefix + " using PostgreSQL"])["ok"]

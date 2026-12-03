@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Tailor resume{% endblock %}
+{% block content %}
+<div style="max-width:760px;margin:auto">
+{% if aid %}
+  <h1>{{ job.title }}</h1>
+  <p class="muted">{{ job.company }}</p>
+  {% if prompt %}
+    <div class="card">
+      <h2>Copy the prompt into Claude</h2>
+      <button type="button" class="copy secondary" data-target="claude-prompt">Copy prompt</button>
+      <details><summary>View prompt</summary><pre id="claude-prompt" style="white-space:pre-wrap">{{ prompt }}</pre></details>
+    </div>
+    <form class="card" method="post" action="{{ url_for('main.app_tailor' if tex else 'main.app_ai', aid=aid) }}">
+      {{ csrf() }}<input type="hidden" name="workflow" value="tailoring">
+      <label for="reply">Paste Claude’s complete reply</label>
+      <textarea id="reply" name="reply" required rows="6"></textarea>
+      <button name="action" value="{{ 'paste' if tex else 'paste_final' }}">Build and download resume</button>
+    </form>
+  {% else %}<a href="{{ url_for('main.profile') }}">Review your master resume and confirm your facts</a>{% endif %}
+  <p><a href="{{ url_for('main.application', aid=aid) }}">Open full application</a></p>
+{% else %}
+  <h1>Tailor a resume</h1>
+  {% if master %}
+    <p class="muted">Using {{ master.filename }} · <a href="{{ url_for('main.profile') }}">Manage resume</a></p>
+    {% if pending_counts.facts or pending_counts.experiences %}<p><a href="{{ url_for('main.profile') }}">Review and confirm imported experience</a></p>{% endif %}
+    <form class="card" method="post" action="{{ url_for('main.jobs_paste') }}">
+      {{ csrf() }}<input type="hidden" name="workflow" value="tailoring">
+      <label for="posting">Paste the job posting, including the title and company</label>
+      <textarea id="posting" name="description" rows="8" required></textarea>
+      <button>Get Claude prompt</button>
+    </form>
+  {% else %}
+    <form class="card" method="post" enctype="multipart/form-data" action="{{ url_for('main.profile_resume') }}">
+      {{ csrf() }}<label for="master-file">Upload your master resume</label>
+      <input id="master-file" type="file" name="resume" accept=".tex,.pdf,.docx,.txt,.md" required>
+      <button>Upload resume</button>
+    </form>
+  {% endif %}
+  {% if recent %}<details class="card"><summary>Recent applications</summary><ul>
+    {% for item in recent %}<li><a href="{{ url_for('main.tailoring', aid=item.id) }}">{{ item.title }} · {{ item.company }}</a></li>{% endfor %}
+  </ul></details>{% endif %}
+{% endif %}
+</div>
+{% endblock %}

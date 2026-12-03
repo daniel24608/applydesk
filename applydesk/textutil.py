@@ -92,7 +92,8 @@ _LEX_RAW = {
     "matlab": ("MATLAB", []), "sql": ("SQL", ["structured query language"]), "bash": ("Bash", ["shell scripting"]),
     "html": ("HTML", ["html5"]), "css": ("CSS", ["css3"]), "vba": ("VBA", []),
     # frameworks / tools
-    "react": ("React", ["react.js", "reactjs"]), "angular": ("Angular", ["angularjs"]), "vue": ("Vue", ["vue.js", "vuejs"]),
+    "react": ("React", ["react.js", "reactjs"]), "angular": ("Angular", []), "angularjs": ("AngularJS", []),
+    "vue": ("Vue", ["vue.js", "vuejs"]),
     "node.js": ("Node.js", ["nodejs", "node"]), "django": ("Django", []), "flask": ("Flask", []),
     "fastapi": ("FastAPI", []), "spring": ("Spring", ["spring boot"]), "rails": ("Rails", ["ruby on rails"]),
     "pandas": ("pandas", []), "numpy": ("NumPy", []), "scikit-learn": ("scikit-learn", ["sklearn", "scikit learn"]),

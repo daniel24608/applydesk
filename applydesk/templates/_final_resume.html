@@ -1,0 +1,24 @@
+{% if final_resume %}
+  <div class="card" id="final-resume">
+    <div class="row"><h2 style="margin:0">{{ 'Resume needs review' if final_resume.issues else 'Your tailored resume' }}</h2>
+      <span class="spacer"></span>
+      <a class="btn" href="{{ url_for('main.app_final_resume', aid=app.id, vid=ver.id, dl=1) }}"
+        {% if not final_resume.issues and start_download %}data-final-download{% endif %}>
+        Download {{ final_resume.format|upper }}
+      </a>
+    </div>
+    {% if final_resume.extraction_ok %}<p class="small muted">ApplyDesk recovered the expected text in reading order from this file.{% if final_resume.plain_layout %} It used the plain layout because the LaTeX export could not be verified.{% endif %}</p>{% endif %}
+    {% for issue in final_resume.issues %}<div class="note warn">{{ issue }}</div>{% endfor %}
+    {% if final_resume.missing_terms %}<div class="note warn">Required terms to review: {{ final_resume.missing_terms|join(', ') }}.</div>{% endif %}
+    {% if final_resume.review_requirements %}<details><summary>Qualifications to verify yourself</summary><ul>
+      {% for requirement in final_resume.review_requirements %}<li>{{ requirement }}</li>{% endfor %}
+    </ul></details>{% endif %}
+    {% if final_resume.benchmark %}
+      <p class="small">{{ final_resume.benchmark_name }} · {{ final_resume.benchmark.score }} / {{ final_resume.benchmark.threshold }} threshold · {{ 'Passed this benchmark' if final_resume.benchmark.passed else 'Below this benchmark' }}</p>
+      {% if final_resume.benchmark.flags %}<ul class="clean small">{% for flag in final_resume.benchmark.flags %}<li>{{ flag.message }}</li>{% endfor %}</ul>{% endif %}
+    {% elif final_resume.benchmark_error %}
+      <p class="small muted">Benchmark unavailable. {{ final_resume.benchmark_error }}</p>
+    {% endif %}
+    <p class="small muted">Employer ATS result unverified.</p>
+  </div>
+{% endif %}

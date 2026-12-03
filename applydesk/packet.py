@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .db import DB, jdump, jload, now
 from .drafting import PLACEHOLDER_RE, answers_for, current_cover_letter
+from .final_resume import prepared, resume_format
 from .profile import get_profile
 from .render import presentation_check, resume_docx, resume_lines, resume_pdf, resume_txt, sha256_file, text_docx, text_pdf
 from .tailor import claims_report, current_version
@@ -41,11 +42,15 @@ def build_packet(db: DB, cfg, app_id: int, out_dir: Path) -> dict:
     prof = get_profile(db)
     base = f"{safe(prof.get('full_name') or 'Candidate')}_{safe(job['company'])}"
     attachments = []
-    fmt = app["resume_format"] if app["resume_format"] in ("pdf", "docx") else "pdf"
+    fmt = resume_format(app)
     if ver:
         from .textailor import resume_filename  # First_Last_Role_Year: what recruiters download and ATS indexes
         rp = out_dir / resume_filename(prof.get("full_name") or "Candidate", job["title"] or "Resume", fmt)
-        (resume_pdf if fmt == "pdf" else resume_docx)(ver["content"], rp)
+        _, checked = prepared(cfg, app, ver)
+        if checked:
+            shutil.copyfile(checked, rp)
+        else:
+            (resume_pdf if fmt == "pdf" else resume_docx)(ver["content"], rp)
         attachments.append({"name": rp.name, "kind": "resume", "sha256": sha256_file(rp), "size": rp.stat().st_size})
     cl = current_cover_letter(db, app_id)
     if app["include_cover_letter"] and cl:

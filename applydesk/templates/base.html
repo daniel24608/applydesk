@@ -11,14 +11,17 @@
   <a class="brand" href="{{ url_for('main.dashboard') }}">ApplyDesk</a>
   <nav>
     {% set ep = request.endpoint or '' %}
-    <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if ep == 'main.dashboard' }}">Dashboard</a>
-    <a href="{{ url_for('main.profile') }}" class="{{ 'active' if ep.startswith('main.profile') }}">Profile
+    <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if ep == 'main.dashboard' }}">Tailor resume</a>
+    <a href="{{ url_for('main.profile') }}" class="{{ 'active' if ep.startswith('main.profile') }}">Master resume
       {% if pending_counts.facts or pending_counts.experiences %}<span class="pill" title="Items waiting for your review">{{ pending_counts.facts + pending_counts.experiences }}</span>{% endif %}</a>
+    <a href="{{ url_for('main.workspace') }}">More tools</a>
+    {% if ep == 'main.workspace' %}
     <a href="{{ url_for('main.answers') }}" class="{{ 'active' if ep == 'main.answers' }}">Screening answers</a>
     <a href="{{ url_for('main.preferences') }}" class="{{ 'active' if ep == 'main.preferences' }}">Preferences</a>
     <a href="{{ url_for('main.jobs') }}" class="{{ 'active' if ep.startswith('main.job') }}">Jobs</a>
     <a href="{{ url_for('main.applications') }}" class="{{ 'active' if ep.startswith('main.app') }}">Applications</a>
     <a href="{{ url_for('main.settings') }}" class="{{ 'active' if ep == 'main.settings' }}">Settings</a>
+    {% endif %}
   </nav>
 </header>
 <main>

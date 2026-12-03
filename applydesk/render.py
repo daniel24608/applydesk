@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import unicodedata
 import zipfile
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -63,6 +64,9 @@ def contact_line(c: dict) -> str:
 
 def entry_header(e: dict) -> tuple[str, str]:
     left = ", ".join(x for x in (e.get("title"), e.get("org")) if x)
+    stack = (e.get("tex") or {}).get("stack")
+    if stack:
+        left += f" | {stack}"
     if e.get("location"):
         left += f" — {e['location']}"
     s, en = e.get("start_date") or "", e.get("end_date") or ""
@@ -165,6 +169,8 @@ def resume_docx(content: dict, path: Path) -> Path:
     r.font.size = Pt(16)
     p.paragraph_format.space_after = Pt(0)
     d.add_paragraph(contact_line(c)).paragraph_format.space_after = Pt(6 * sp)
+    if content.get("headline"):
+        d.add_paragraph(content["headline"])
     text_width = 8.5 - 2 * lay["side_in"]
 
     def heading(text):
@@ -309,6 +315,8 @@ def resume_pdf(content: dict, path: Path) -> Path:
     ent = ParagraphStyle("ent", parent=body, fontName=reg, spaceBefore=4 * sp, spaceAfter=1)
     bul = ParagraphStyle("bul", parent=body, leftIndent=14, bulletIndent=3, spaceAfter=1 * sp, bulletFontName=bullet_font(reg))
     flow = [Paragraph(_esc(c.get("name", "")), name), Paragraph(_esc(contact_line(c)), body), Spacer(1, 4 * sp)]
+    if content.get("headline"):
+        flow.append(Paragraph(_esc(content["headline"]), body))
     for s in content.get("sections", []):
         items = []
         if s.get("text"):
@@ -370,18 +378,20 @@ def extract_text(path: Path) -> str:
 
 
 def _squash(t: str) -> str:
-    t = t.replace("\u2022", " ").replace("–", "-").replace("—", "-")
-    return re.sub(r"[^a-z0-9]+", "", t.lower())
+    t = unicodedata.normalize("NFKC", t).casefold()
+    t = re.sub(r"\bc\s*\+\s*\+", "cplusplus", t)
+    t = re.sub(r"\bc\s*#", "csharp", t)
+    return "".join(c for c in t if c.isalnum())
 
 
-def extraction_check(path: Path, expected_lines: list[str]) -> dict:
+def extraction_check(path: Path, expected_lines: list[str], *, extracted: str | None = None) -> dict:
     """Verify each expected line can be found in the extracted text, in the intended order."""
-    text = extract_text(path)
+    text = extract_text(path) if extracted is None else extracted
     hay = _squash(text)
     pos = 0
     missing, out_of_order = [], []
     for line in expected_lines:
-        key = _squash(line)[:60]
+        key = _squash(line)
         if not key:
             continue
         i = hay.find(key, pos)

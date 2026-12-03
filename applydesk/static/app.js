@@ -1,4 +1,12 @@
 // Small progressive enhancements. Everything works without JavaScript.
+const finalDownload = document.querySelector("[data-final-download]");
+if (finalDownload) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("download");
+  window.history.replaceState(null, "", url);
+  finalDownload.click();
+}
+
 document.addEventListener("click", function (e) {
   const btn = e.target.closest("button.copy");
   if (!btn) return;

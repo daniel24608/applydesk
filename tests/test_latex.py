@@ -177,6 +177,50 @@ def start(cfg):
     return app, c, aid
 
 
+@pytest.mark.parametrize("fmt", ["pdf", "docx"])
+def test_final_claude_download_matches_the_checked_attachment(cfg, monkeypatch, fmt):
+    from pathlib import Path
+    from applydesk import ats, packet
+    from applydesk.render import extract_text
+
+    app, client, aid = start(cfg)
+    cfg.benchmark_cmd = "fixture-benchmark"
+    captured = []
+
+    def benchmark(command, payload, timeout):
+        checked_path = Path(payload["resume_file"])
+        assert checked_path.suffix == f".{fmt}"
+        assert payload["resume_text"] == extract_text(checked_path)
+        assert "Docker" in payload["resume_text"]
+        assert "EDUCATION" in {section.upper() for section in payload["sections"]}
+        captured.append(checked_path.read_bytes())
+        return {"score": 85, "threshold": 80, "passed": True, "flags": []}
+
+    monkeypatch.setattr(ats, "run_benchmark_command", benchmark)
+    with app.app_context():
+        d = app.get_db()
+        d.run("UPDATE applications SET resume_format = ? WHERE id = ?", fmt, aid)
+
+    reply = json.loads(ai_reply())
+    reply["entries"] = reply["entries"][:1]
+    response = client.post(f"/applications/{aid}/tailor", data={"action": "paste", "reply": json.dumps(reply)})
+    assert response.status_code == 303
+    result = response.headers["Location"].split("?")[0]
+    assert "data-final-download" in client.get(response.headers["Location"]).data.decode()
+    downloaded = client.get(result + "?dl=1")
+    assert downloaded.status_code == 200 and "attachment" in downloaded.headers["Content-Disposition"]
+    assert captured == [downloaded.data]
+
+    with app.app_context():
+        d = app.get_db()
+        assert any(change["type"] == "required_evidence" for change in current_version(d, aid)["changes"])
+        manifest = packet.current_packet(d, cfg, aid)
+        attached = next(a for a in manifest["attachments"] if a["kind"] == "resume")
+        assert (packet.app_dir(cfg, aid) / "preview" / attached["name"]).read_bytes() == downloaded.data
+        d.run("UPDATE applications SET resume_format = ? WHERE id = ?", "docx" if fmt == "pdf" else "pdf", aid)
+    assert client.get(result + "?dl=1").status_code == 404
+
+
 @needs_latex
 def test_tex_master_import_tailor_and_preview(cfg):
     app, c, aid = start(cfg)
@@ -204,14 +248,14 @@ def test_tex_master_import_tailor_and_preview(cfg):
     assert "\\section{Projects}" in tex and "\\textbf{40\\%}" in tex
 
 
-@needs_latex
 def test_ai_paste_builds_checked_one_page_version(cfg):
     app, c, aid = start(cfg)
     page = c.get(f"/applications/{aid}").data.decode()
     assert "Reply with ONLY one JSON object" in page and "AUTHOR&#39;S NOTES" in page and "DO NOT USE" in page
     r = c.post(f"/applications/{aid}/tailor", data={"action": "paste", "reply": ai_reply()}, follow_redirects=True)
     body = r.data.decode()
-    assert "Tailored with Claude" in body and "flagged by the fact check and kept" in body
+    assert r.status_code == 200 and "Tailored with Claude" in body and "couldn&#39;t be used" in body
+    assert "ApplyDesk recovered the expected text" in body and "data-final-download" in body
     with app.app_context():
         ver = current_version(app.get_db(), aid)
     content = ver["content"]
@@ -219,8 +263,8 @@ def test_ai_paste_builds_checked_one_page_version(cfg):
     secs = {s["heading"]: s for s in content["sections"]}
     texts = [b["text"] for e in secs["Experience"]["entries"] for b in e["bullets"] if b["include"]]
     assert any("owning a Python ledger service" in t for t in texts)
-    retired = [b for e in secs["Experience"]["entries"] for b in e["bullets"] if "55%" in b["text"]]
-    assert retired and all(any("retired" in f for f in b["flags"]) for b in retired)  # kept, but flagged for you
+    assert not any("55%" in t for t in texts)
+    assert any("55%" in item["text"] and item.get("reverted_to") for item in content["ai"]["rejected"])
     projects = [e for e in secs["Projects"]["entries"] if e["include"]]
     assert projects[0]["title"] == "Message Queue Simulator in C++"
     assert not next(e for e in secs["Projects"]["entries"] if e["title"] == "Recipe Recommender")["include"]
@@ -228,7 +272,7 @@ def test_ai_paste_builds_checked_one_page_version(cfg):
     assert [ln["include"] for ln in secs["Activities"]["lines"]] == [False, True]
     edu = secs["Education"]["entries"][0]["bullets"][0]
     assert edu["text"] == "Relevant Coursework: Operating Systems, Database Systems"
-    assert any(c_["type"] == "ai_rewrite" for c_ in ver["changes"]) and any("Fact check flagged" in c_.get("reason", "") for c_ in ver["changes"])
+    assert any(c_["type"] == "ai_rewrite" for c_ in ver["changes"])
     tex = TR.content_to_tex(content)
     assert "Message Queue Simulator in C++" in tex and "Recipe Recommender" not in tex
     # Editing a bullet keeps its bold phrases and the page fit is re-checked on demand.

@@ -87,7 +87,8 @@ def test_manual_path_end_to_end(cfg, caplog):
     # 10. Track
     c.post(f"/applications/{aid}/track", data={"action": "status", "status": "interviewing", "note": "Phone screen"})
     c.post(f"/applications/{aid}/track", data={"action": "note", "kind": "follow_up", "text": "Send thank-you note", "due_date": "2026-12-01"})
-    assert "Send thank-you note" in c.get("/").data.decode()
+    assert "Get Claude prompt" in c.get("/").data.decode()
+    assert "Send thank-you note" in c.get("/workspace").data.decode()
 
     # Logs never carry resume text or answers
     logged = "\n".join(r.getMessage() for r in caplog.records)

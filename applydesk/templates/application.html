@@ -9,7 +9,8 @@
 </div>
 <div class="state-strip">
   <span class="badge {{ 'ok' if approval.valid else 'warn' }}">{{ 'Approved packet ' ~ approval.approval.packet_hash[:10] if approval.valid else 'Not approved' }}</span>
-  <span class="badge {{ 'ok' if ats and ats.passed == 1 else 'bad' if ats and ats.passed == 0 else 'warn' }}">ATS: {{ ats.status_label if ats else 'not run' }}{% if ats and ats.stale %} (stale){% endif %}</span>
+  {% if final_resume %}<span class="badge {{ 'warn' if final_resume.issues else 'ok' }}">{{ 'Export needs review' if final_resume.issues else 'Export checked' }}</span>
+  {% else %}<span class="badge {{ 'ok' if ats and ats.passed == 1 else 'bad' if ats and ats.passed == 0 else 'warn' }}">ATS: {{ ats.status_label if ats else 'not run' }}{% if ats and ats.stale %} (stale){% endif %}</span>{% endif %}
   <span class="badge {{ 'ok' if not blockers else 'bad' }}">{{ blockers|length }} blocking item(s)</span>
   <span class="badge">Resume v{{ ver.version if ver else '–' }}</span>
   {{ fit_badge(fit) }} <span class="badge">Fit {{ fit.score }}</span>
@@ -18,6 +19,8 @@
   {% for a, l in [('fit','Fit'),('tailor','PDF'),('resume','Resume'),('changes','Changes'),('questions','Questions'),('ats','ATS'),('rubric','Rubric'),('cover','Cover letter'),('answers','Screening answers'),('destination','Destination'),('checklist','Checklist & approval'),('submit','Submit'),('tracking','Tracking'),('messages','Messages')] %}
     <a href="#{{ a }}">{{ l }}</a>{% endfor %}
 </nav>
+
+{% include "_final_resume.html" %}
 
 <div class="split">
   <div class="sticky">
@@ -50,12 +53,12 @@
         </div>
         <details {{ 'open' if not tx.claude_code.available }}><summary>Or use Cowork / claude.ai (copy-paste)</summary>
           {% if tx.prompt_error %}<div class="note warn">{{ tx.prompt_error }}</div>{% else %}
-          <ol class="small"><li>Copy this prompt into a new Cowork or claude.ai chat.</li><li>Paste Claude's whole reply below and click <em>Build resume</em>.</li></ol>
+          <ol class="small"><li>Copy this prompt into a new Cowork or claude.ai chat.</li><li>Paste Claude's whole reply and build the resume. ApplyDesk checks the export and downloads it when the file is ready.</li></ol>
           <div class="copybox"><button class="copy secondary" data-target="tx-prompt" type="button">Copy prompt</button>
             <pre id="tx-prompt" style="max-height:220px;overflow:auto;white-space:pre-wrap">{{ tx.prompt }}</pre></div>
           <form method="post" action="{{ url_for('main.app_tailor', aid=app.id) }}">{{ csrf() }}
             <textarea name="reply" class="tall" placeholder='Paste the reply here (it starts with {"summary": ...)'></textarea>
-            <button name="action" value="paste">Build resume</button>
+            <button name="action" value="paste">Build and download resume</button>
           </form>{% endif %}
         </details>
       {% else %}
@@ -121,7 +124,7 @@
             <a href="{{ url_for('main.app_resume_pdf', aid=app.id) }}?v={{ ver.id }}" target="_blank" rel="noopener" title="Open the PDF">
               <img class="pdf-page" alt="Page {{ n }} of the tailored resume" src="{{ url_for('main.app_resume_png', aid=app.id, page=n) }}?v={{ ver.id }}"></a>
           {% endfor %}
-          <p class="small muted">This is the exact PDF ApplyDesk will attach. Click the page to open it in a new tab.</p>
+          <p class="small muted">Click to open the PDF preview in a new tab.</p>
         </div>
       {% endif %}
     </div>
@@ -213,13 +216,14 @@
       <details {{ 'open' if not ai.claude_code.available and not ai.pending }}><summary>Or use Cowork / claude.ai (copy-paste)</summary>
         <ol class="small">
           <li>Copy this prompt and paste it into a new Cowork or claude.ai chat.</li>
-          <li>Paste Claude's whole reply below and click <em>Check reply</em>.</li>
+          <li>Paste Claude's whole reply below. You can build the resume or review each suggestion first.</li>
         </ol>
         <div class="copybox"><button class="copy secondary" data-target="ai-prompt" type="button">Copy prompt</button>
           <pre id="ai-prompt" style="max-height:220px;overflow:auto;white-space:pre-wrap">{{ ai.prompt }}</pre></div>
         <form method="post" action="{{ url_for('main.app_ai', aid=app.id) }}">{{ csrf() }}
           <textarea name="reply" class="tall" placeholder='Paste the reply here (it starts with {"rewrites": ...)'></textarea>
-          <button name="action" value="paste">Check reply</button>
+          {% if not tx.is_tex %}<button name="action" value="paste_final">Build and download resume</button>{% endif %}
+          <button name="action" value="paste" {{ 'class=secondary' if not tx.is_tex }}>Check reply</button>
         </form>
       </details>
       {% endif %}
