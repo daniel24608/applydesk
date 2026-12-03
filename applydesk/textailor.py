@@ -5,7 +5,7 @@ requirements, chooses among your alternate wordings, rewrites bullets to the rul
 skills and coursework, and ranks every bullet. Code then enforces what must be true:
 
   * every bullet traces to bullets or alternates of the same entry in your master (its sources);
-  * no number, tool or skill that isn't in those sources; no number from RETIRED/blocked material;
+  * no tool or skill your master never shows anywhere; no changed or RETIRED/blocked number;
   * no leadership wording the sources don't state; team attribution kept; avoid-listed words refused;
   * titles, organizations and dates unchanged (except heading variants your master lists);
   * skills and coursework only from the master.
@@ -549,6 +549,8 @@ _FIELD_CUES = {
                                    r"|sentiment analysis|text classification|tokeniz(er|ers|ation)|topic model(l)?ing)\b",
     "deep learning": r"\b(keras|neural networks?|cnns?|convolutional|rnns?|lstms?|transformer models?|gans?|yolo(v\d+)?"
                      r"|resnet|bert)\b",
+    "statistics": r"\b(bootstrap\w*|propensity|regression|causal inference|hypothesis test\w*|confidence intervals?|p-values?"
+                  r"|fixed effects|natural experiments?|bayes(ian)?|a/b test\w*|statistical\w*|data science)\b",
     "machine learning": r"\b(xgboost|lightgbm|catboost|random forests?|gradient boost(ed|ing)|classifiers?"
                         r"|(trained|training|fine-tun(ed|ing)|train) (an? |the |our |custom |\w+ ){0,3}models?)\b",
 }
@@ -570,7 +572,25 @@ def implied_terms(terms: set, text: str) -> set:
         out |= more
 
 
-def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: list[str]) -> list[str]:
+def master_terms(tex: dict) -> frozenset[str]:
+    """Every skill, tool and field the master shows anywhere: bullets, alternate wordings, headings, stacks,
+    coursework and the skills section. A rewrite may name any of them; only a term the whole master never
+    shows is questioned."""
+    parts = []
+    for section in tex.get("sections", []):
+        for group in section.get("groups", []) or []:
+            parts += [group.get("label") or ""] + list(group["items"])
+    for _, e in iter_entries(tex):
+        parts += [e.get("title") or "", e.get("org") or "", e.get("stack") or ""]
+        parts += [(o.get("title") or "") + " " + (o.get("stack") or "") for o in e.get("heading_options", [])]
+        parts += [b["text"] for b in e["bullets"]] + [a["text"] for a in e.get("alternates", [])]
+    text = " . ".join(parts)
+    terms = set(find_terms(text, strict=False)) | set(find_terms(re.sub(r"(?<=[A-Za-z+#])\d+\b", "", text), strict=False))
+    return frozenset(terms | implied_terms(terms, text))
+
+
+def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: list[str],
+              known_terms: frozenset[str] = frozenset()) -> list[str]:
     from .airewrite import TEAM_CUES, _leadership_problems
     from .texresume import numbers_of
     probs = []
@@ -589,9 +609,11 @@ def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: li
     for t in src_texts + [context, re.sub(r"(?<=[A-Za-z+#])\d+\b", "", context)]:  # "C++17" also proves "C++"
         have_terms |= set(find_terms(t, strict=False))
     have_terms |= implied_terms(have_terms, " ".join(src_texts + [context]))
+    have_terms |= known_terms  # shown elsewhere in the master: yours to claim, even if this entry doesn't name it
     extra_terms = sorted(t for t in set(find_terms(text, strict=True)) - have_terms if t not in SOFT_TERMS)
     if extra_terms:
-        probs.append("skill/tool not in the sources: " + ", ".join(extra_terms))
+        probs.append(("skill/tool your master never shows: " if known_terms else "skill/tool not in the sources: ")
+                     + ", ".join(extra_terms))
     probs += _leadership_problems(text, src_texts)
     if TEAM_CUES.search(" ".join(src_texts)) and not TEAM_CUES.search(text) and not re.search(r"(?i)\bled\b.*\bteam\b|\bteam\b", text):
         probs.append("drops the team attribution in the sources")
@@ -603,6 +625,7 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
     from .rubric import check_bullet
     entries = {e["id"]: (s, e) for s, e in iter_entries(tex)}
     vocab = master_vocab(tex)
+    known = master_terms(tex)
     plan = {"source": "ai", "entries": [], "skills": None, "coursework": None, "lines": None,
             "summary": str(raw.get("summary") or "")[:400],
             "notes": [str(x)[:400] for x in (raw.get("notes_for_candidate") or []) if str(x).strip()][:8],
@@ -657,7 +680,7 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
                 plan["rejected"].append({"where": _entry_label(e), "text": text, "problems": ["no valid sources from this entry"]})
                 continue
             src_texts = [srcs[i]["text"] for i in ids]
-            probs = grounding(text, src_texts, context, e.get("blocked_numbers"))
+            probs = grounding(text, src_texts, context, e.get("blocked_numbers"), known)
             probs += [n["message"] for n in check_bullet(text, avoid, "experience") if n["code"] == "avoid_word"]
             try:
                 rank = int(rb.get("rank"))
@@ -1193,6 +1216,7 @@ def apply_polish(content: dict, tex: dict, reply: str, avoid: list[str]) -> tupl
     c = _copy(content)
     flagged = {k: (s, e, b) for k, s, e, b in _flagged(c)}
     srcs_by_entry = {e["id"]: (e, entry_sources(e)) for _, e in iter_entries(tex)}
+    known = master_terms(tex)
     changes = []
     for r in rows:
         if not isinstance(r, dict) or str(r.get("key")) not in flagged:
@@ -1204,7 +1228,7 @@ def apply_polish(content: dict, tex: dict, reply: str, avoid: list[str]) -> tupl
         text, bold = split_bold(r.get("text"))
         src_texts = [srcs[i]["text"] for i in b.get("sources") or [] if i in srcs] + [b["text"]]
         context = " ".join([me.get("title") or "", me.get("org") or "", me.get("stack") or "", (e.get("tex") or {}).get("stack") or ""])
-        probs = grounding(text, src_texts, context, me.get("blocked_numbers"))
+        probs = grounding(text, src_texts, context, me.get("blocked_numbers"), known)
         if not text or text == b["text"]:
             continue
         est = sorted(set(estimated_numbers(text, src_texts[:-1], context)) - set(estimated_numbers(b["text"], src_texts[:-1], context))
@@ -1509,6 +1533,7 @@ REORDER_MARGIN = 3.0
 # Claude is asked for more ranked bullets than fit a page (16-20). A draft with at least this many is
 # complete: its ranks decide the page. A thinner draft left room, so local evidence may fill it.
 FULL_DRAFT_BULLETS = 12
+FULL_DRAFT_ENTRY_CAP = 5
 # When the page is full, evidence this module restored must outrank a bullet Claude chose by this many places to stay.
 RESTORED_HANDICAP = 6
 
@@ -1556,6 +1581,8 @@ def rank_role_evidence(content: dict, parsed: dict, job: dict, confirmed: set[in
                       and all(weight == 2 for weight, _ in themes))
     research_sections = [s for s in content["sections"] if s["kind"] == "experience" and s.get("entries")
                          and "research" in content_tokens(s["heading"])]
+    if trust_draft:
+        _lift_entry_caps(content)
     drafted = sorted((b for s in content["sections"] if s["kind"] in EVIDENCE_SECTIONS for e in s.get("entries", [])
                       if e["include"] for b in e["bullets"] if b["include"]), key=lambda b: b.get("rank", 999))
     draft_order = {id(b): i for i, b in enumerate(drafted) if b.get("rank", 9999) < 9999}
@@ -1619,6 +1646,21 @@ def rank_role_evidence(content: dict, parsed: dict, job: dict, confirmed: set[in
     if trust_draft and len(draft_order) >= FULL_DRAFT_BULLETS:
         return _apply_draft_ranking(content, ranked, optional_research, draft_order)
     return _apply_evidence_ranking(content, ranked, optional_research, draft_order if trust_draft else {})
+
+
+def _lift_entry_caps(content: dict) -> None:
+    """In a complete draft Claude's ranks decide what the page keeps, so a bullet it ranked 9th is not
+    set aside for the entry's usual limit while its 15th stays. Each entry still stops at FULL_DRAFT_ENTRY_CAP."""
+    entries = [e for s in content["sections"] if s["kind"] in EVIDENCE_SECTIONS for e in s.get("entries", []) if e["include"]]
+    ranked = [b for e in entries for b in e["bullets"] if b.get("rank", 9999) < 9999 and (b["include"] or b.get("capped"))]
+    if len(ranked) < FULL_DRAFT_BULLETS:
+        return
+    for entry in entries:
+        room = FULL_DRAFT_ENTRY_CAP - sum(1 for b in entry["bullets"] if b["include"])
+        for bullet in sorted((b for b in entry["bullets"] if b.get("capped") and b.get("rank", 9999) < 9999),
+                             key=lambda b: b["rank"])[:max(0, room)]:
+            bullet["include"] = True
+            bullet.pop("capped")
 
 
 def _set_cut_order(content: dict) -> None:
@@ -1782,6 +1824,8 @@ def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: st
     if plan["source"] == "paste":
         changes += prioritize_required_evidence(content, parsed, tex, confirmed)
     changes += rank_role_evidence(content, parsed, job, confirmed, trust_draft=plan["source"] != "heuristic")
+    shown = {b["text"] for s in content["sections"] for e in s.get("entries", []) or [] for b in e["bullets"] if b["include"]}
+    changes = [c for c in changes if not (c["type"] == "trimmed" and c["before"] in shown)]
     content["meta"] = {"job_title": core_title(job["title"] or ""), "company": job["company"] or "",
                        "keywords": [i["text"] for s in content["sections"] for g in s.get("skills", []) or [] for i in g["items"]][:12]}
     content, fit_changes = fit_tex(content, page_target(cfg))

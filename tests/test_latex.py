@@ -662,3 +662,40 @@ def test_complete_claude_draft_keeps_claude_ranks_and_restores_nothing():
         b["include"], b["rank"] = False, 9999
     TX.rank_role_evidence(content, {}, job, confirmed, trust_draft=True)
     assert left_out["include"]
+
+
+def test_fact_check_accepts_what_the_master_shows_anywhere_and_fields_its_methods_prove():
+    tex = model()
+    known = TX.master_terms(tex)
+    assert known and all(isinstance(t, str) for t in known)
+    some = sorted(known)[0]
+    # A term the master shows in another entry or in Skills is the candidate's to claim in any bullet...
+    assert TX.grounding(f"Built a service with {some}", ["Built a service"], "", [], known) == []
+    # ...but a tool the whole master never shows is still questioned.
+    assert "kubernetes" not in known
+    assert TX.grounding("Deployed the service on Kubernetes", ["Built a service"], "", [], known)
+    # Statistical methods prove statistics without the word appearing.
+    src = ["Estimated a +0.75 pp effect with propensity weighting, matching and fixed effects; compared models with a paired bootstrap"]
+    assert TX.grounding("Applied statistics for causal inference with propensity weighting", src, "", []) == []
+    assert TX.grounding("Applied statistics to a React quiz app", ["Wrote a React quiz app"], "", [])
+
+
+def test_complete_claude_draft_is_not_held_to_the_usual_bullets_per_entry():
+    def bullet(i, rank, include=True, capped=False):
+        b = {"text": f"Shipped release {i}.", "include": include, "rank": rank, "fact_ids": [i], "flags": [], "estimated": [], "relevance": 0}
+        if capped:
+            b["capped"] = True
+        return b
+
+    def content(extra):
+        big = [bullet(i, i + 1) for i in range(3)] + [bullet(20 + i, 4 + i, include=False, capped=True) for i in range(4)]
+        return {"sections": [{"kind": "projects", "heading": "Projects", "entries": [
+            {"title": "Big", "include": True, "bullets": big},
+            {"title": "Rest", "include": True, "bullets": [bullet(40 + i, 8 + i) for i in range(extra)]}]}]}
+
+    full, thin = content(TX.FULL_DRAFT_BULLETS), content(2)
+    TX._lift_entry_caps(full)
+    TX._lift_entry_caps(thin)
+    shown = [b for b in full["sections"][0]["entries"][0]["bullets"] if b["include"]]
+    assert [b["rank"] for b in shown] == [1, 2, 3, 4, 5] == list(range(1, TX.FULL_DRAFT_ENTRY_CAP + 1))  # by rank, to the ceiling
+    assert sum(b["include"] for b in thin["sections"][0]["entries"][0]["bullets"]) == 3  # a thin draft keeps the usual limit
