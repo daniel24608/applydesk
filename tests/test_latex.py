@@ -403,7 +403,7 @@ def test_estimated_numbers_and_changed_numbers_are_flagged_not_refused():
     changed = by[queue["id"]]["bullets"][0]
     assert "2.4M" in changed["text"] and any("1.2M became 2.4M" in p for p in changed["problems"])
     assert plan["title_suggestions"][0]["title"] == "Backend Software Engineer Intern"
-    assert "headline" not in plan  # Rust isn't in the master
+    assert plan["headline"] == "Backend Software Engineer | Python · C++"  # Rust isn't in the master, so only it is dropped
     assert any(r["where"] == "Headline" for r in plan["rejected"])
 
 
@@ -490,3 +490,175 @@ def test_everyday_tools_are_skills_only():
     assert kr["covered"] == 3  # listed in Skills, so they count as covered
     assert [t["canon"] for t in kr["top_terms"]] == ["docker"]  # but only Docker needs to show up in a bullet too
     assert "Git, Linux, Bash, Jira" in TX.RULES
+
+
+@pytest.mark.parametrize(("title", "responsibility", "evidence"), [
+    ("Streaming Infrastructure Engineer", "Diagnose latency and concurrent processing bottlenecks.", "mutex queue"),
+    ("Product Analytics Scientist", "Analyze demand and recommend product decisions.", "weekend demand peaks"),
+    ("Software Test Automation Engineer", "Design automated tests and use randomized stress runs to find regressions.",
+     "randomized stress run"),
+    ("Software Engineer, Early Career", "Join a small team to ship features and debug issues.", "randomized stress run"),
+    ("Associate, Technology", "Join a small team to solve problems and learn on the job.", "randomized stress run"),
+])
+def test_final_pdf_recovers_role_evidence_omitted_by_claude(cfg, tmp_path, title, responsibility, evidence):
+    from applydesk import jobs
+    from applydesk.render import extract_text
+
+    app, client, aid = start(cfg)
+    with app.app_context():
+        db = app.get_db()
+        job_id = db.val("SELECT job_id FROM applications WHERE id = ?", aid)
+        db.run("UPDATE jobs SET title=?, description=? WHERE id=?", title,
+               f"{title}\nResponsibilities\n- {responsibility}", job_id)
+        jobs.reparse_job(db, job_id)
+    reply = json.loads(ai_reply())
+    reply["entries"] = reply["entries"][:1]  # the proposed draft omitted all work and projects
+    response = client.post(f"/applications/{aid}/tailor", data={"action": "paste", "reply": json.dumps(reply)})
+    assert response.status_code == 303 and response.headers["Location"].endswith("?download=1")
+    result = client.get(response.headers["Location"].split("?")[0] + "?dl=1")
+    assert result.status_code == 200 and "attachment" in result.headers["Content-Disposition"]
+    path = tmp_path / "download.pdf"
+    path.write_bytes(result.data)
+    assert pdf_pages(path) == 1
+    text = " ".join(extract_text(path).lower().split())
+    assert evidence in text
+    if title == "Software Test Automation Engineer":
+        projects = text.split("projects", 1)[1]
+        assert "mutex queue" not in projects or projects.index(evidence) < projects.index("mutex queue")
+    if title == "Software Engineer, Early Career":
+        assert text.index("cut invoice reconciliation") < text.index(evidence)
+
+
+def test_final_pdf_never_repeats_a_result_claude_reworded(cfg, tmp_path):
+    from applydesk import jobs
+    from applydesk.render import extract_text
+
+    app, client, aid = start(cfg)
+    with app.app_context():
+        db = app.get_db()
+        job_id = db.val("SELECT job_id FROM applications WHERE id = ?", aid)
+        db.run("UPDATE jobs SET title=?, description=? WHERE id=?", "Software Engineer, Early Career",
+               "Software Engineer, Early Career\nResponsibilities\n- Join a small team to ship features and debug issues.", job_id)
+        jobs.reparse_job(db, job_id)
+    m = model()
+    job = entry(m, "Example Logistics")
+    variant = job["alternates"][0]  # the same 40% result as the first primary bullet, worded differently
+    reply = json.loads(ai_reply())
+    reply["entries"] = reply["entries"][:1] + [{"id": job["id"], "bullets": [
+        {"sources": [variant["id"]], "text": variant["text"], "rank": 2}]}]
+    response = client.post(f"/applications/{aid}/tailor", data={"action": "paste", "reply": json.dumps(reply)})
+    assert response.status_code == 303
+    result = client.get(response.headers["Location"].split("?")[0] + "?dl=1")
+    assert result.status_code == 200
+    path = tmp_path / "download.pdf"
+    path.write_bytes(result.data)
+    text = " ".join(extract_text(path).lower().split())
+    assert text.count("cut invoice reconciliation time") == 1
+    assert "end to end" in text  # the wording Claude chose is the one kept
+    assert "randomized stress run" in text  # distinct evidence is still recovered
+
+
+def test_claude_order_is_kept_unless_evidence_is_clearly_stronger():
+    a, b, c = ({"text": t, "include": True, "rank": r} for t, r in (("a", 2), ("b", 1), ("c", 3)))
+    entry = {"bullets": [c, b, a]}
+    draft = {id(a): 0, id(b): 1}  # Claude put a before b; c was restored locally
+    TX._order_entry(entry, draft, {id(a): 4.0, id(b): 6.0, id(c): 5.0})
+    # b is stronger than a but not by the margin, so Claude's a-before-b stands; c slots in by strength
+    assert [x["text"] for x in entry["bullets"]] == ["c", "a", "b"]
+    TX._order_entry(entry, draft, {id(a): 4.0, id(b): 4.0 + TX.REORDER_MARGIN, id(c): 1.0})
+    assert [x["text"] for x in entry["bullets"]] == ["b", "a", "c"]
+
+
+def test_restored_evidence_must_clearly_outrank_a_bullet_claude_chose():
+    chosen = {"required_evidence": True, "rank": 5}
+    assert TX.keep_priority({"required_evidence": True, "rank": 2, "restored": True}) > TX.keep_priority(chosen)
+    assert TX.keep_priority({"required_evidence": True, "rank": 2, "restored": True}) < TX.keep_priority({**chosen, "rank": 15})
+    assert TX.keep_priority(chosen) < TX.keep_priority({"rank": 1})  # required evidence always outlasts the rest
+
+
+def _paste_primary_bullets(client, aid, titles=("Example Logistics", "Queue Simulator", "Bike Share")):
+    m = model()
+    reply = json.loads(ai_reply())
+    rank = 1
+    entries = reply["entries"][:1]
+    for title in titles:
+        e = entry(m, title)
+        bullets = []
+        for b in e["bullets"]:
+            rank += 1
+            bullets.append({"sources": [b["id"]], "text": b["text"], "rank": rank})
+        entries.append({"id": e["id"], "bullets": bullets})
+    reply["entries"] = entries
+    return client.post(f"/applications/{aid}/tailor", data={"action": "paste", "reply": json.dumps(reply)})
+
+
+def test_unconfirmed_bullet_is_cut_before_confirmed_evidence(cfg):
+    from applydesk import profile
+    from applydesk.tailor import current_version
+
+    app, client, aid = start(cfg)
+    with app.app_context():
+        db = app.get_db()
+        tex = TX.master_tex(profile.current_master(db))
+        job = next(e for _, e in TX.iter_entries(tex) if "Example Logistics" in (e.get("org") or "") + e["title"])
+        pending = job["bullets"][0]  # Claude ranks this one first
+        db.run("UPDATE facts SET status = 'pending' WHERE id = ?", pending["fact_id"])
+    assert _paste_primary_bullets(client, aid).status_code == 303
+    with app.app_context():
+        content = current_version(app.get_db(), aid)["content"]
+    shown = [b for s in content["sections"] if s["kind"] in TX.EVIDENCE_SECTIONS for e in s.get("entries", [])
+             if e["include"] for b in e["bullets"] if b["include"] or b.get("fit_cut")]
+    unverified = next(b for b in shown if b["fact_ids"] == [pending["fact_id"]])
+    assert len(shown) > 1 and all(b["relevance"] > unverified["relevance"] for b in shown if b is not unverified)
+
+
+@pytest.mark.parametrize("fmt", ["pdf", "docx"])
+def test_export_reports_every_bullet_it_leaves_out(cfg, tmp_path, fmt):
+    from applydesk import final_resume
+    from applydesk.render import extract_text
+    from applydesk.tailor import current_version
+
+    app, client, aid = start(cfg)
+    with app.app_context():
+        app.get_db().run("UPDATE applications SET resume_format = ? WHERE id = ?", fmt, aid)
+    response = _paste_primary_bullets(client, aid)
+    result = client.get(response.headers["Location"].split("?")[0] + "?dl=1")
+    path = tmp_path / f"download.{fmt}"
+    path.write_bytes(result.data)
+    text = " ".join(extract_text(path).split())
+    with app.app_context():
+        db = app.get_db()
+        version = current_version(db, aid)
+        report, _ = final_resume.prepared(cfg, db.one("SELECT * FROM applications WHERE id = ?", aid), version)
+    omitted = {item["text"] for item in report["fit_omitted"]}
+    saved = [text_ for _, text_ in final_resume._shown(version["content"])]
+    assert saved and omitted <= set(saved)
+    for bullet in saved:
+        assert (bullet.rstrip(".")[:40] in text) == (bullet not in omitted)
+
+
+def test_complete_claude_draft_keeps_claude_ranks_and_restores_nothing():
+    def bullet(i, text, rank, include=True):
+        return {"text": text, "include": include, "rank": rank, "fact_ids": [i], "flags": [], "estimated": [], "relevance": 0}
+
+    # Claude ranked the plain bullets first and the keyword-heavy, measured ones last.
+    plain = [bullet(i, f"Wrote internal notes for release {i}.", i + 1) for i in range(8)]
+    loud = [bullet(10 + i, f"Deployed a production service that cut latency from {90 + i}% to {10 + i}% and traced stalls.", 9 + i)
+            for i in range(TX.FULL_DRAFT_BULLETS - 8)]
+    left_out = bullet(99, "Deployed a production pipeline that cut cost from 80% to 20% and traced a root cause.", 9999, include=False)
+    content = {"sections": [
+        {"kind": "experience", "heading": "Experience", "entries": [{"title": "Intern", "include": True, "bullets": plain[:4] + loud}]},
+        {"kind": "projects", "heading": "Projects", "entries": [{"title": "P", "include": True, "bullets": plain[4:] + [left_out]}]}]}
+    job = {"title": "Software Engineer", "description": "Ship features."}
+    confirmed = {b["fact_ids"][0] for b in plain + loud + [left_out]}
+    drafted = sorted(plain + loud, key=lambda b: b["rank"])
+    assert TX.rank_role_evidence(content, {}, job, confirmed, trust_draft=True) == []
+    assert [b["rank"] for b in drafted] == list(range(1, len(drafted) + 1))  # Claude's order, untouched
+    assert not left_out["include"] and left_out["rank"] > len(drafted)
+    assert all(a["relevance"] > b["relevance"] for a, b in zip(drafted, drafted[1:]))  # and that is the cut order
+    assert [b["text"] for b in content["sections"][0]["entries"][0]["bullets"]] == [b["text"] for b in plain[:4] + loud]
+    # A thin draft leaves room, so the same strong bullet is offered.
+    for b in plain[2:] + loud[1:]:
+        b["include"], b["rank"] = False, 9999
+    TX.rank_role_evidence(content, {}, job, confirmed, trust_draft=True)
+    assert left_out["include"]

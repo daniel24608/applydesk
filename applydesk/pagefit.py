@@ -59,8 +59,8 @@ def cut_plan(content: dict) -> list[dict]:
     """Order in which content would be left out, least relevant first.
 
     Rules: education is never cut; every experience entry keeps at least one bullet; a project or
-    activity entry may be left out entirely once only one bullet remains; every section keeps at
-    least one entry or line, so no essential section disappears; anything the user re-checked
+    activity entry may be left out entirely once only one bullet remains. Ranked optional research
+    can be dropped as well; ordinary sections keep at least one entry or line. Anything the user re-checked
     after a cut ("keep") is never cut again."""
     state = {}  # (si, ei) -> list of included bullet indexes
     lines_state = {}  # si -> list of included line indexes
@@ -89,8 +89,9 @@ def cut_plan(content: dict) -> list[dict]:
                 bi = min(cuttable, key=lambda i: (e["bullets"][i].get("relevance", 0), -i))
                 rel = e["bullets"][bi].get("relevance", 0)
                 cands.append(((rel, prio, -len(inc), -bi), {"action": "cut_bullet", "si": si, "ei": ei, "bi": bi}))
-            elif (len(inc) <= 1 and kind in DROPPABLE_ENTRY_KINDS and entries_on.get(si, 0) > 1 and not e.get("keep")
-                  and not any(e["bullets"][i].get("keep") for i in inc)):
+            elif (len(inc) <= 1 and not e.get("keep") and len(cuttable) == len(inc)
+                  and (e.get("optional_evidence")
+                       or (kind in DROPPABLE_ENTRY_KINDS and entries_on.get(si, 0) > 1))):
                 rel = max((e["bullets"][i].get("relevance", 0) for i in inc), default=0)
                 cands.append(((rel, prio, 0, -ei), {"action": "drop_entry", "si": si, "ei": ei}))
         for si, inc in lines_state.items():
