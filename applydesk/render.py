@@ -76,7 +76,7 @@ def entry_header(e: dict) -> tuple[str, str]:
 
 def resume_lines(content: dict) -> list[str]:
     c = content.get("contact", {})
-    lines = [c.get("name", "").strip(), contact_line(c), content.get("headline") or ""]
+    lines = [c.get("name", "").strip(), contact_line(c)]
     for s in content.get("sections", []):
         body = []
         if s.get("text"):
@@ -169,8 +169,6 @@ def resume_docx(content: dict, path: Path) -> Path:
     r.font.size = Pt(16)
     p.paragraph_format.space_after = Pt(0)
     d.add_paragraph(contact_line(c)).paragraph_format.space_after = Pt(6 * sp)
-    if content.get("headline"):
-        d.add_paragraph(content["headline"])
     text_width = 8.5 - 2 * lay["side_in"]
 
     def heading(text):
@@ -315,8 +313,6 @@ def resume_pdf(content: dict, path: Path) -> Path:
     ent = ParagraphStyle("ent", parent=body, fontName=reg, spaceBefore=4 * sp, spaceAfter=1)
     bul = ParagraphStyle("bul", parent=body, leftIndent=14, bulletIndent=3, spaceAfter=1 * sp, bulletFontName=bullet_font(reg))
     flow = [Paragraph(_esc(c.get("name", "")), name), Paragraph(_esc(contact_line(c)), body), Spacer(1, 4 * sp)]
-    if content.get("headline"):
-        flow.append(Paragraph(_esc(content["headline"]), body))
     for s in content.get("sections", []):
         items = []
         if s.get("text"):

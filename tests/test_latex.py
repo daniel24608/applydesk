@@ -403,20 +403,19 @@ def test_estimated_numbers_and_changed_numbers_are_flagged_not_refused():
     changed = by[queue["id"]]["bullets"][0]
     assert "2.4M" in changed["text"] and any("1.2M became 2.4M" in p for p in changed["problems"])
     assert plan["title_suggestions"][0]["title"] == "Backend Software Engineer Intern"
-    assert plan["headline"] == "Backend Software Engineer | Python · C++"  # Rust isn't in the master, so only it is dropped
-    assert any(r["where"] == "Headline" for r in plan["rejected"])
+    assert "headline" not in plan  # no line is ever added under the name, even if the reply offers one
 
 
 @needs_latex
-def test_headline_acronyms_readiness_and_title_suggestion(cfg):
+def test_no_headline_acronyms_readiness_and_title_suggestion(cfg):
     app, c, aid = start(cfg)
     with app.app_context():
         ver = current_version(app.get_db(), aid)
     content = ver["content"]
-    # The posting's title isn't in any entry title, so a headline under the name carries it.
-    assert content["headline"].startswith("Backend Software Engineer | ")
+    # The header stays as the template has it: no headline line under the name.
+    assert "headline" not in content
     tex = TR.content_to_tex(content)
-    assert "Backend Software Engineer $|$" in tex and "\\hypersetup{pdftitle=" in tex
+    assert "Backend Software Engineer $|$" not in tex and "\\hypersetup{pdftitle=" in tex
     page = c.get(f"/applications/{aid}").data.decode()
     assert "ATS &amp; recruiter checklist" in page and "Posting&#39;s exact job title on the page" in page
     assert "What an ATS reads from this PDF" in page and "Robin_Example_Backend_Software_Engineer_" in page
@@ -431,14 +430,12 @@ def test_headline_acronyms_readiness_and_title_suggestion(cfg):
         content = current_version(app.get_db(), aid)["content"]
     exp = next(s for s in content["sections"] if s["heading"] == "Experience")["entries"][0]
     assert exp["title"] == "Software Engineer Intern" and content["ai"]["title_suggestions"]
-    assert content["headline"].startswith("Backend Software Engineer")  # until you apply the title suggestion
     r = c.post(f"/applications/{aid}/tailor", data={"action": "apply_title", "idx": "0"}, follow_redirects=True)
     assert "Title changed on this resume only" in r.data.decode()
     with app.app_context():
         v = current_version(app.get_db(), aid)
     exp = next(s for s in v["content"]["sections"] if s["heading"] == "Experience")["entries"][0]
     assert exp["title"] == "Backend Software Engineer Intern" and v["origin"] == "title change"
-    assert not v["content"].get("headline")  # the entry title now carries the posting's title
     assert "Backend Software Engineer Intern" in TR.content_to_tex(v["content"])
 
 
@@ -458,7 +455,6 @@ def test_no_false_positives_on_reordered_figures_and_versioned_stack():
     assert TX.changed_numbers("Restored clean accuracy from 52% to 95% and cut attack success from 93% to 10%", src) == []
     assert TX.grounding("Raised throughput with a custom C++ benchmark", ["Raised throughput with a custom benchmark"],
                         "Limit Order Book C++17, Multithreading", []) == []
-    assert not TX.headline_problems("Queue Engineer | Python · C++", model(), "Queue Engineer")
 
 
 def test_implied_terms_allow_accurate_mirroring():
