@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import ats, texresume
 from .db import jload
+from .pagefit import fit_to_pages, undo_fit
 from .render import extract_text, extraction_check, pdf_pages, resume_docx, resume_lines, resume_pdf, sha256_file
 from .tailor import claims_report
 from .textailor import resume_filename
@@ -23,6 +24,11 @@ def _folder(cfg, app: dict, version: dict) -> Path:
     return cfg.files_dir / "applications" / str(app["id"]) / "final-resume" / str(version["id"]) / resume_format(app)
 
 
+def _shown(content: dict) -> list[tuple[str, str]]:
+    return [(e.get("title") or s["heading"], b["text"]) for s in content["sections"] for e in s.get("entries", []) or []
+            if e.get("include", True) for b in e["bullets"] if b.get("include")]
+
+
 def prepare(db, cfg, app: dict, job: dict, version: dict) -> dict:
     fmt = resume_format(app)
     folder = _folder(cfg, app, version)
@@ -34,6 +40,12 @@ def prepare(db, cfg, app: dict, job: dict, version: dict) -> dict:
 
     with tempfile.TemporaryDirectory(dir=folder) as td:
         path = Path(td) / filename
+        target = (content.get("page_fit") or {}).get("target")
+        if fmt == "docx" and target and content.get("role_ranked"):
+            # DOCX uses the single-column layout, which fits a different set of
+            # bullets than the LaTeX template. Refit from the same ranked pool.
+            content, _ = undo_fit({**content, "tex": None}, [])
+            content, _ = fit_to_pages(content, target, "DOCX export")
         (resume_pdf if fmt == "pdf" else resume_docx)(content, path)
         text = extract_text(path)
         template_pdf = fmt == "pdf" and bool(content.get("tex"))
@@ -41,7 +53,12 @@ def prepare(db, cfg, app: dict, job: dict, version: dict) -> dict:
         extraction = extraction_check(path, expected, extracted=text)
         plain_layout = template_pdf and (texresume.last_render()["approximate"] or not extraction["ok"])
         if plain_layout:
-            resume_pdf({**content, "tex": None}, path)
+            content = {**content, "tex": None}
+            if target:
+                if content.get("role_ranked"):
+                    content, _ = undo_fit(content, [])
+                content, _ = fit_to_pages(content, target, "Plain PDF export")
+            resume_pdf(content, path)
             text = extract_text(path)
             extraction = extraction_check(path, resume_lines(content), extracted=text)
 
@@ -64,9 +81,10 @@ def prepare(db, cfg, app: dict, job: dict, version: dict) -> dict:
         if claims_report(db, content)["blocking"]:
             issues.append("Some resume content refers to facts that need confirmation.")
         pages = pdf_pages(path) if fmt == "pdf" else None
-        target = (content.get("page_fit") or {}).get("target")
         if pages and target and pages > target:
             issues.append(f"The PDF has {pages} pages. Your target is {target}.")
+        if fmt == "docx" and target and content.get("role_ranked") and not content["page_fit"]["ok"]:
+            issues.append(f"The DOCX layout exceeds the estimated page target of {target}.")
 
         benchmark = benchmark_error = None
         if cfg.benchmark_cmd and not issues:
@@ -80,8 +98,11 @@ def prepare(db, cfg, app: dict, job: dict, version: dict) -> dict:
             except ats.BenchmarkUnavailable as exc:
                 benchmark_error = str(exc)
 
+        # The export layout can hold less than the saved version. Say exactly what this file leaves out.
+        exported = set(_shown(content))
+        fit_omitted = [{"where": where, "text": text} for where, text in _shown(version["content"]) if (where, text) not in exported]
         digest = sha256_file(path)
-        report = {"filename": filename, "sha256": digest, "format": fmt,
+        report = {"filename": filename, "sha256": digest, "format": fmt, "fit_omitted": fit_omitted,
                   "extraction_ok": extraction["ok"], "plain_layout": plain_layout, "issues": issues,
                   "missing_terms": missing_terms, "review_requirements": review_requirements,
                   "benchmark": benchmark, "benchmark_error": benchmark_error, "benchmark_name": cfg.benchmark_name}

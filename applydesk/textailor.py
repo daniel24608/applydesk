@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from .db import DB, jload, now
@@ -232,13 +233,15 @@ The resume must survive three readers: (1) the ATS parser and its keyword rankin
 
 SELECTION (halo effect: the strongest, most relevant evidence goes where it's seen first)
 1. Choose entries and bullets that prove the posting's required qualifications first, then preferred ones. Drop entries that don't help this job. A typical page: Education, relevant work/research experience (2-3 bullets each, up to 4 for the single most relevant role), the 3-4 most relevant projects (2-3 bullets each), Skills.
-2. Keep work and research experience in the master's order. Order projects by relevance, most relevant first. Prefer independent, deployed or research projects over routine course assignments. Within an entry, put the bullet most relevant to this posting first.
+2. Keep work and research experience in the master's order. Order projects by relevance, most relevant first. Prefer independent, deployed or research projects over routine course assignments. Within an entry, put the bullet most relevant to this posting first. The program keeps your order and your ranks, so they decide what a recruiter sees first and what survives the page fit.
+2a. Rank by proof, not by vocabulary: a measured result that demonstrates one of the posting's responsibilities outranks a bullet that only names a matching tool. A deployed or real-user result from a job outranks a comparable project result. When the posting is vague or names no stack, lead with production impact and then show distinct engineering outcomes (for example debugging, reliability, testing, delivery to users), one strong example each, before a second bullet from any project.
+2b. One result appears once on the page. Never use two wordings of the same result, and never cite a primary bullet and its alternate in separate bullets. Every bullet must stand on its own: if it refers to something another bullet introduces ("each edit", "the pipeline"), name the thing or keep the two together with the introducing bullet ranked higher.
 3. Supply about 15% MORE bullets than fit and give every bullet a global "rank" (1 = most important on the page). The program compiles the PDF and removes the highest ranks until it fits exactly {pages} page(s). One page holds roughly 16-20 two-line bullets with this template.
 
 ATS KEYWORDS
 4. Exact job title: the posting's title is "{core_title}". {title_rule}
 5. Mirror the posting's exact wording for skills, tools and concepts when the sources support it (posting says "model serving", source says "served via FastAPI" -> "model serving via FastAPI").
-6. Give each supported required qualification its strongest example. Keep distinct required qualifications visible before repeating any one skill. Use the Skills section for tools the master lists, and use experience or project bullets to show those tools in context when supported. Everyday tools such as Git, Linux, Bash, Jira can stay in Skills unless the posting specifically asks how they were used.
+6. Every required term the master supports must appear twice: once in Skills, spelled the way the posting spells it, and once inside a bullet that shows it in use. Give each supported required qualification its strongest example. Keep distinct required qualifications visible before repeating any one skill. Use the Skills section for tools the master lists, and use experience or project bullets to show those tools in context when supported. Everyday tools such as Git, Linux, Bash, Jira can stay in Skills unless the posting specifically asks how they were used.
 7. Acronyms: when the posting uses a term that has an acronym, write the full form with the acronym in parentheses the first time it appears on the page, then just the acronym: "machine learning (ML)", "Amazon Web Services (AWS)", "continuous integration/continuous deployment (CI/CD)", "natural language processing (NLP)", "large language models (LLMs)".
 8. Never stuff keywords or list a skill the master doesn't show. A required skill the master can't support goes in keywords_missing.
 
@@ -721,6 +724,13 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
         probs = headline_problems(hl, tex, plan.get("core_title") or "")
         if probs:
             plan["rejected"].append({"where": "Headline", "text": hl, "problems": probs})
+            # Keep Claude's headline minus the unsupported skills instead of discarding all of it.
+            bad = set(unsupported_headline_items(hl, tex))
+            head, _, tail = hl.partition("|")
+            kept = [x.strip() for x in re.split(r"[·•,]", tail) if x.strip() and x.strip() not in bad]
+            trimmed = head.strip() + (" | " + " · ".join(kept) if kept else "")
+            if bad and kept and not headline_problems(trimmed, tex, plan.get("core_title") or ""):
+                plan["headline"] = trimmed
         else:
             plan["headline"] = hl
     # Title suggestions: shown to you, never applied automatically
@@ -756,6 +766,17 @@ def project_title_problems(title: str, e: dict) -> list[str]:
     return probs
 
 
+def unsupported_headline_items(hl: str, tex: dict) -> list[str]:
+    """Headline skills the master doesn't show in Skills, a project stack, a job title or coursework."""
+    vocab = master_vocab(tex)
+    shown = " | ".join([t for t in master_titles(tex)] + [b["text"] for s, e in iter_entries(tex)
+                                                          if s["kind"] == "education" for b in e["bullets"]])
+    tail = hl.split("|", 1)[1] if "|" in hl else ""
+    items = [x.strip() for x in re.split(r"[·•,]", tail) if x.strip()] if tail else []
+    return [x for x in items if norm(x) not in vocab and norm(re.sub(r"\s*\([^)]*\)", "", x)) not in vocab
+            and not title_in(shown, x)]
+
+
 def headline_problems(hl: str, tex: dict, ct: str) -> list[str]:
     from .texresume import split_list
     probs = []
@@ -763,10 +784,7 @@ def headline_problems(hl: str, tex: dict, ct: str) -> list[str]:
         probs.append("headline is longer than one line")
     if ct and not norm(hl).strip().startswith(norm(ct).strip()):
         probs.append(f"headline must start with the posting's exact title (“{ct}”)")
-    vocab = master_vocab(tex)
-    tail = hl.split("|", 1)[1] if "|" in hl else ""
-    items = [x.strip() for x in re.split(r"[·•,]", tail) if x.strip()] if tail else []
-    bad = [x for x in items if norm(x) not in vocab and norm(re.sub(r"\s*\([^)]*\)", "", x)) not in vocab]
+    bad = unsupported_headline_items(hl, tex)
     if bad:
         probs.append("skills not in your master: " + ", ".join(bad))
     if FILLER.search(hl) or FIRST_PERSON.search(hl):
@@ -935,8 +953,8 @@ def _pdf_pages(content: dict, td: Path, n: list[int]) -> int:
 
 def fit_tex(content: dict, target: int = 1) -> tuple[dict, list[dict]]:
     """Leave out the lowest-ranked bullets until the compiled resume fits `target` pages, keeping as
-    many bullets as fit. Education bullets, bullets you re-checked and each experience entry's best
-    bullet are never cut. A project left with no bullets is left out."""
+    many bullets as fit. Education bullets, bullets you re-checked and each work entry's best
+    bullet are protected. Ranked research entries and projects can be left out if no bullet fits."""
     base = _copy(content)
     for s in base["sections"]:  # start from what the plan (or you) selected
         for e in s.get("entries", []) or []:
@@ -956,15 +974,15 @@ def fit_tex(content: dict, target: int = 1) -> tuple[dict, list[dict]]:
                 if s["kind"] == "education" or b.get("keep"):
                     protected.add(key)
                 else:
-                    cands.append((not b.get("required_evidence"), b.get("rank", 999), key))
-            if s["kind"] == "experience" and inc:
-                best = min(inc, key=lambda x: (not x[1].get("required_evidence"), x[1].get("rank", 999)))[0]
+                    cands.append((*keep_priority(b), key))
+            if s["kind"] == "experience" and inc and not e.get("optional_evidence"):
+                best = min(inc, key=lambda x: keep_priority(x[1]))[0]
                 protected.add((si, ei, best))
-    cands = sorted([c for c in cands if c[2] not in protected])
+    cands = sorted([c for c in cands if c[-1] not in protected])
 
     def trial(k: int) -> dict:
         c = _copy(base)
-        keep = protected | {key for _, _, key in cands[:k]}
+        keep = protected | {c[-1] for c in cands[:k]}
         for si, s in enumerate(c["sections"]):
             for ei, e in enumerate(s.get("entries", []) or []):
                 if not e.get("include", True):
@@ -980,7 +998,7 @@ def fit_tex(content: dict, target: int = 1) -> tuple[dict, list[dict]]:
                         and not (on[0].get("keep") or on[0].get("required_evidence"))):
                     on[0]["include"], on[0]["fit_cut"] = False, True  # a lone bullet reads as filler: drop the project
                     any_on = False
-                if not any_on and s["kind"] not in ("education", "experience"):
+                if not any_on and (s["kind"] not in ("education", "experience") or e.get("optional_evidence")):
                     e["include"], e["fit_cut"] = False, True
         return c
 
@@ -1019,7 +1037,7 @@ def fit_tex(content: dict, target: int = 1) -> tuple[dict, list[dict]]:
                                 "fact_ids": [f for b in e["bullets"] for f in b["fact_ids"]],
                                 "reason": f"Left out to fit {target} page{'s' if target != 1 else ''} (fewer than two of its "
                                           "bullets fit). Re-check “include entry” in the editor to restore it."})
-    for _, _, (si, ei, bi) in cands[k:]:
+    for *_, (si, ei, bi) in cands[k:]:
         e = out["sections"][si]["entries"][ei]
         b = e["bullets"][bi]
         changes.append({"type": "fit_cut", "where": " — ".join(x for x in (e.get("title"), e.get("org")) if x),
@@ -1369,11 +1387,38 @@ def _contact(db: DB, tex: dict) -> dict:
             "links": p.get("links_list") or mc.get("links", [])}
 
 
-def prioritize_required_evidence(content: dict, parsed: dict, tex: dict) -> list[dict]:
-    """Keep the strongest supported example for each recognizable required skill in the running."""
-    from .tailor import relevance, requirement_index
+def _confirmed_evidence(bullet: dict, confirmed: set[int]) -> bool:
+    ids = bullet.get("fact_ids")
+    return bool(ids and confirmed.issuperset(ids) and not (bullet.get("flags") or bullet.get("estimated")))
 
-    required = set(parsed.get("essential_terms") or [])
+
+def _same_achievement(a: str, b: str) -> bool:
+    """Two wordings of one result: they share its figures, or most of the shorter one's words."""
+    from .textutil import content_tokens
+
+    def figures(text):
+        found = re.findall(r"(?<![\w+.\-])\d[\d,]*(?:\.\d+)?", text)
+        return {n.replace(",", "") for n in found if len(re.sub(r"\D", "", n)) >= 2}
+
+    words_a, words_b = content_tokens(a.casefold()), content_tokens(b.casefold())
+    overlap = len(words_a & words_b) / max(1, min(len(words_a), len(words_b)))
+    shared = len(figures(a) & figures(b))
+    return shared >= 2 or (shared == 1 and overlap >= 0.3) or overlap >= 0.4
+
+
+def _already_shown(entry: dict, bullet: dict) -> bool:
+    """The entry already includes this achievement, for example in an alternate wording Claude chose."""
+    return entry["include"] and any(other["include"] and other is not bullet
+                                    and _same_achievement(other["text"], bullet["text"]) for other in entry["bullets"])
+
+
+def prioritize_required_evidence(content: dict, parsed: dict, tex: dict, confirmed: set[int]) -> list[dict]:
+    """Keep the strongest supported example for each recognizable required skill in the running."""
+    from .tailor import BROAD_CANONS, relevance, requirement_index
+
+    # Only a specific skill earns a bullet protection from the page fit. Broad words the posting
+    # happens to use ("research", "operations", "communication") are left to the ranking.
+    required = set(parsed.get("essential_terms") or []) - BROAD_CANONS
     if not required:
         return []
     idx = requirement_index({"essential": parsed["essential"]})
@@ -1384,12 +1429,13 @@ def prioritize_required_evidence(content: dict, parsed: dict, tex: dict) -> list
         for entry in section.get("entries", []):
             for bullet in entry["bullets"]:
                 terms = required & set(find_terms(bullet["text"], strict=True))
-                if bullet.get("fact_ids") and terms:
+                if terms and _confirmed_evidence(bullet, confirmed):
                     candidates.append((entry, bullet, terms, relevance(bullet["text"], idx)))
-    candidates.sort(key=lambda c: (-c[3], not (c[0]["include"] and c[1]["include"]), c[1]["rank"]))
+    # A bullet already on the page covers its terms before anything is restored for them.
+    candidates.sort(key=lambda c: (not (c[0]["include"] and c[1]["include"]), -c[3], c[1]["rank"]))
     covered, changes = set(), []
     for entry, bullet, terms, _ in candidates:
-        if not (terms - covered):
+        if not (terms - covered) or (not bullet["include"] and _already_shown(entry, bullet)):
             continue
         covered.update(terms)
         if not (entry["include"] and bullet["include"]):
@@ -1406,7 +1452,7 @@ def prioritize_required_evidence(content: dict, parsed: dict, tex: dict) -> list
         for group in master_skills:
             for item, fact_id in zip(group["items"], group.get("fact_ids") or []):
                 terms = set(find_terms(item, strict=True))
-                if not fact_id or not (terms & (required - listed)):
+                if fact_id not in confirmed or not (terms & (required - listed)):
                     continue
                 label = group["label"]
                 if label not in groups:
@@ -1416,6 +1462,291 @@ def prioritize_required_evidence(content: dict, parsed: dict, tex: dict) -> list
                 listed.update(terms)
                 changes.append({"type": "required_evidence", "where": "Skills", "before": "", "after": item,
                                 "fact_ids": [fact_id], "reason": "Restored a required skill from your master."})
+    return changes
+
+
+# Pair posting responsibilities with evidence for the same work. A match counts
+# once per theme, regardless of how often a keyword appears.
+EVIDENCE_THEMES = (
+    (r"\b(?:streaming|low.latency|high.throughput|high.performance|multithreading|performance problems|concurren(?:cy|t)\b|systems engineer|performance engineer)",
+     r"\b(?:throughput|stalls?|latency|lock.free|ring buffer|messages/sec|million.*per second)\b"),
+    (r"\b(?:data scien|product analy|experimentation|decision scien|statistic)",
+     r"\b(?:recommend\w*|compared|comparison group|baseline|predict\w*|lapse|regression|experiment\w*|demand peaks|forecast\w*|cohort)\b"),
+    (r"\b(?:data scien|machine learning|applied (?:ai|ml|scientist)|model evaluat|computer vision)",
+     r"\b(?:field.level|extraction accuracy|fine.tun\w*|held.out|classifier|clean accuracy|model accuracy)\b"),
+    (r"\b(?:data engineer|analytics engineer|data pipeline|etl\b|warehouse|stream processing)",
+     r"\b(?:ingestion|data.quality|resumable|data pipeline|modeled .*rows|rate.limit)\b"),
+    (r"\b(?:backend|back.end|cloud\b|api development|production service)",
+     r"\b(?:deployed|production|rest api|service on|request handling|rate.limit|distributed)\b"),
+    (r"\b(?:front.end|frontend|user interface|full.stack|customer.facing ui)",
+     r"\b(?:interface|front.end|react|overlay|dashboard|user workflow)\b"),
+    (r"\b(?:language model|generative ai|retrieval.augmented|llms?\b|rag\b|hallucinat\w*|prompt engineer\w*|agent(?:ic)? pipeline)",
+     r"\b(?:citation|source passages|retriev\w+|language model|evidence extraction|grounding|hallucinat\w*|agentic)\b"),
+    (r"\b(?:research (?:engineer|scientist|intern)|robustness|adversarial|interpretab\w*|ai safety|alignment research)",
+     r"\b(?:adversarial|backdoor|robustness|pruning|weight edits?|sae.feature|ablation\w*|fid scores?)\b"),
+    (r"\b(?:solutions engineer|sales engineer|support engineer|customer success|customer.facing|implementation (?:engineer|consultant)|"
+     r"forward.deployed|onboarding|non.technical stakeholders?|technical account)",
+     r"\b(?:staff|stakeholders?|non.technical|customers?|review interface|dashboard|memo|led the team|manual entry|end.to.end)\b"),
+    (r"\b(?:test automation|software test|quality assurance|qa engineer|automated test|test fixture|race detection|"
+     r"deterministic tests?|evaluation (?:suite|harness)\w*|regression suite\w*)",
+     r"\b(?:test suite|test coverage|unit tests|test fixtures?|fixture.based|deterministic mock|randomized|"
+     r"race.detect\w*|race reports|evaluation harness\w*|automated data.quality checks)\b"),
+)
+TRANSFERABLE_ENGINEERING = (
+    r"\b(?:deployed|shipped|released|production)\b",
+    r"\b(?:traced|root cause|resumable|fault.tolerant|recovers from|retry|rollback)\b",
+    r"\b(?:fixture.based|deterministic mock|randomized|race.detect\w*|race reports|automated data.quality checks)\b",
+    r"\b(?:review interface|customer.facing|dashboard|live detections|user workflow)\b",
+)
+MEASURED_CHANGE = r"\bfrom\s+[~$]?\d[\d.,%a-z+]*\s+(?:\w+\s+){0,3}to\s+[~$]?\d"
+OUTCOME_ACTION = r"\b(?:cut|raised|reduced|increased|deployed|recommended|traced|caught|restored|achieved)\b"
+# Wider than OUTCOME_ACTION: only decides whether a bullet Claude chose states a result with a figure.
+QUANTIFIED_ACTION = OUTCOME_ACTION[:-3] + r"|reached|measured|improved|detected|eliminated|saved|collected|processed)\b"
+# A count or figure of two or more digits, or one with a unit. Version-like numbers (C++17, YOLOv4) don't count.
+MEASURED_FIGURE = r"(?<![\w+.\-])(?:\d[\d,.]*\d|\d\s*(?:%|[km]\b|\+|ms\b|/sec\b))"
+# A bullet moves ahead of one Claude placed earlier in the same entry only on this much stronger evidence.
+REORDER_MARGIN = 3.0
+# Claude is asked for more ranked bullets than fit a page (16-20). A draft with at least this many is
+# complete: its ranks decide the page. A thinner draft left room, so local evidence may fill it.
+FULL_DRAFT_BULLETS = 12
+# When the page is full, evidence this module restored must outrank a bullet Claude chose by this many places to stay.
+RESTORED_HANDICAP = 6
+
+
+def keep_priority(bullet: dict) -> tuple:
+    """Lower sorts first and is kept longer when the page is fitted. Every exporter uses this order."""
+    return (not bullet.get("required_evidence"), bullet.get("rank", 999) + RESTORED_HANDICAP * bool(bullet.get("restored")))
+EVIDENCE_SECTIONS = {"experience", "projects", "leadership"}
+
+
+@dataclass
+class EvidenceCandidate:
+    entry: dict
+    bullet: dict
+    score: float
+    can_restore: bool
+    words: set[str]
+    signals: set[int]
+    quantified: bool = False  # states an outcome with a figure
+
+
+def rank_role_evidence(content: dict, parsed: dict, job: dict, confirmed: set[int], trust_draft: bool = False) -> list[dict]:
+    """Rank grounded draft bullets and unused primary evidence for selection and fitting.
+
+    With trust_draft (the draft came from Claude), Claude's judgment is kept where it made one:
+    its bullets keep their order inside an entry unless local evidence is clearly stronger, and a
+    quantified outcome it chose is never cut to make room for something this function restored.
+    Claude read the whole posting; this function only pattern-matches it, so it fills gaps."""
+    from .tailor import BROAD_CANONS, relevance, requirement_index
+    from .textutil import content_tokens
+
+    title = (job.get("title") or "").casefold()
+    requirements = [r["text"] for group in ("essential", "responsibilities", "preferred") for r in parsed.get(group, [])]
+    posting = " ".join(requirements).casefold() or (job.get("description") or "").casefold()
+    themes = [(6 if re.search(trigger, title) else 2, evidence)
+              for trigger, evidence in EVIDENCE_THEMES if re.search(trigger, title + " " + posting)]
+    software_title = bool(re.search(r"\b(?:software|developer)\b", title))
+    multiple_tracks = len(themes) > 1 and bool(re.search(r"\bengineer\w*\b", title))
+    idx = requirement_index(parsed)
+    specific_terms = set(parsed.get("terms", {})) - BROAD_CANONS
+    # A posting with no recognizable track and no specific skill gives nothing to match, so it
+    # gets the transferable-engineering fallback whatever its title says.
+    no_signal = not themes and not specific_terms
+    broad_software = ((software_title or multiple_tracks or no_signal) and len(themes) != 1
+                      and all(weight == 2 for weight, _ in themes))
+    research_sections = [s for s in content["sections"] if s["kind"] == "experience" and s.get("entries")
+                         and "research" in content_tokens(s["heading"])]
+    drafted = sorted((b for s in content["sections"] if s["kind"] in EVIDENCE_SECTIONS for e in s.get("entries", [])
+                      if e["include"] for b in e["bullets"] if b["include"]), key=lambda b: b.get("rank", 999))
+    draft_order = {id(b): i for i, b in enumerate(drafted) if b.get("rank", 9999) < 9999}
+    candidates = []
+    for section in content["sections"]:
+        if section["kind"] not in EVIDENCE_SECTIONS:
+            continue
+        research = section in research_sections
+        for entry in section.get("entries", []):
+            for bullet in entry["bullets"]:
+                if not _confirmed_evidence(bullet, confirmed):
+                    continue
+                body = bullet["text"].casefold()
+                # A validation aside is supporting evidence. The main result
+                # should lead when it directly demonstrates the requested work.
+                main = re.split(r",\s+(?:validated|verified|tested) (?:with|using|against)\b", body, maxsplit=1)[0]
+                signals = {i for i, (_, evidence) in enumerate(themes) if re.search(evidence, body)}
+                primary = {i for i in signals if re.search(themes[i][1], main)}
+                affinity = min(12, sum(themes[i][0] if i in primary else 1 for i in signals))
+                portable = set()
+                if broad_software:
+                    portable = {len(themes) + i for i, evidence in enumerate(TRANSFERABLE_ENGINEERING)
+                                if re.search(evidence, body)}
+                result = bool(re.search(OUTCOME_ACTION, body))
+                measured = bool(re.search(r"\d\s*(?:%|[km]\b|\+|ms\b|/sec\b)", body))
+                quantified = bool(re.search(QUANTIFIED_ACTION, body) and re.search(MEASURED_FIGURE, body))
+                overlap = min(3, relevance(body, idx))
+                term_hits = set(find_terms(body, strict=True)) & specific_terms
+                score = affinity + overlap + min(2, len(term_hits) * 0.5)
+                score += 1.5 * result + measured
+                outcome = re.split(r"\bby\b", main, maxsplit=1)[0]
+                if portable or any(re.search(themes[i][1], outcome) for i in primary):
+                    score += 3 * bool(re.search(MEASURED_CHANGE, outcome))
+                if portable:
+                    score += 5
+                professional = broad_software and section["kind"] == "experience" and not research
+                professional_impact = professional and result and measured
+                score += 1.5 * professional + 2 * professional_impact
+
+                if entry["include"] and bullet["include"]:
+                    score += 0.75  # prefer equally strong wording Claude already selected
+                can_restore = affinity >= 4 or bool(portable) or professional_impact or (bool(term_hits) and overlap >= 1)
+                candidates.append(EvidenceCandidate(entry, bullet, score, can_restore, content_tokens(body),
+                                                    signals | portable, quantified))
+
+    ranked = []
+    used_per_entry = {}
+    while candidates:
+        def priority(candidate):
+            prior = used_per_entry.get(id(candidate.entry), [])
+            duplicate = max((len(candidate.words & previous.words) / max(1, len(candidate.words | previous.words))
+                             for previous in ranked), default=0)
+            repeated_signal = any(candidate.signals and candidate.signals <= previous.signals for previous in prior)
+            return candidate.score - 4 * duplicate - len(prior) - 1.5 * repeated_signal
+
+        best = max(range(len(candidates)), key=lambda i: priority(candidates[i]))
+        candidate = candidates.pop(best)
+        ranked.append(candidate)
+        used_per_entry.setdefault(id(candidate.entry), []).append(candidate)
+    optional_research = [] if "research" in content_tokens(title) else research_sections
+    if trust_draft and len(draft_order) >= FULL_DRAFT_BULLETS:
+        return _apply_draft_ranking(content, ranked, optional_research, draft_order)
+    return _apply_evidence_ranking(content, ranked, optional_research, draft_order if trust_draft else {})
+
+
+def _set_cut_order(content: dict) -> None:
+    """One cut order for every exporter: fit_tex sorts by keep_priority and the plain and DOCX refit
+    reads relevance, so relevance is derived from that same order."""
+    everything = [b for s in content["sections"] if s["kind"] in EVIDENCE_SECTIONS
+                  for e in s.get("entries", []) for b in e["bullets"]]
+    everything.sort(key=keep_priority)
+    for position, bullet in enumerate(everything, 1):
+        bullet["relevance"] = round(1000 / position, 3)
+
+
+def _apply_draft_ranking(content: dict, ranked: list[EvidenceCandidate], optional_research: list[dict],
+                         draft_order: dict[int, int]) -> list[dict]:
+    """A complete draft: Claude's ranks decide what stays, in Claude's order. Nothing is restored or
+    reordered. Bullets Claude left out, and any whose facts are unconfirmed, rank after its picks."""
+    content["role_ranked"] = True
+    confirmed = {id(c.bullet) for c in ranked}
+    drafted = sorted((c.bullet for c in ranked if id(c.bullet) in draft_order), key=lambda b: draft_order[id(b)])
+    rest = [c.bullet for c in ranked if id(c.bullet) not in draft_order]
+    unverified = sorted((b for s in content["sections"] if s["kind"] in EVIDENCE_SECTIONS for e in s.get("entries", [])
+                         for b in e["bullets"] if id(b) not in confirmed and b.get("rank", 9999) < 9999),
+                        key=lambda b: b["rank"])
+    for rank, bullet in enumerate(drafted + rest + unverified, 1):
+        bullet["rank"] = rank
+    for section in optional_research:
+        for entry in section["entries"]:
+            entry["optional_evidence"] = True
+    _set_cut_order(content)
+    return []
+
+
+def _order_entry(entry: dict, draft_order: dict[int, int], strength: dict[int, float]) -> None:
+    """Shown bullets keep Claude's order. Restored evidence slots in by strength, and a bullet passes
+    one Claude placed earlier only when its evidence is clearly stronger."""
+    def power(bullet):
+        return strength.get(id(bullet), 0.0)
+
+    shown = [b for b in entry["bullets"] if b["include"]]
+    order = sorted((b for b in shown if id(b) in draft_order), key=lambda b: draft_order[id(b)])
+    for bullet in sorted((b for b in shown if id(b) not in draft_order), key=lambda b: b.get("rank", float("inf"))):
+        at = next((i for i, other in enumerate(order) if power(other) < power(bullet)), len(order))
+        order.insert(at, bullet)
+    for _ in order:  # bounded bubble pass
+        moved = False
+        for i in range(len(order) - 1):
+            if power(order[i + 1]) >= power(order[i]) + REORDER_MARGIN:
+                order[i], order[i + 1] = order[i + 1], order[i]
+                moved = True
+        if not moved:
+            break
+    hidden = sorted((b for b in entry["bullets"] if not b["include"]), key=lambda b: b.get("rank", float("inf")))
+    entry["bullets"] = order + hidden
+
+
+def _apply_evidence_ranking(content: dict, ranked: list[EvidenceCandidate], optional_research: list[dict],
+                            draft_order: dict[int, int] | None = None) -> list[dict]:
+    changes = []
+    if not ranked:
+        return changes
+    draft_order = draft_order or {}
+    content["role_ranked"] = True
+    strength = {id(c.bullet): c.score for c in ranked}
+    ranked_ids = set(strength)
+    # Bullets that could not be ranked (their facts are unconfirmed or flagged) go after every
+    # confirmed one, on the same scale, so the page fit never keeps them over verified evidence.
+    unranked = [b for s in content["sections"] if s["kind"] in EVIDENCE_SECTIONS for e in s.get("entries", [])
+                for b in e["bullets"] if id(b) not in ranked_ids and b.get("rank", 9999) < 9999]
+    for offset, bullet in enumerate(sorted(unranked, key=lambda b: b["rank"]), 1):
+        bullet["rank"] = len(ranked) + offset
+    undrafted = 0
+    for rank, candidate in enumerate(ranked, 1):
+        entry, bullet = candidate.entry, candidate.bullet
+        bullet["rank"] = rank
+        undrafted += id(bullet) not in draft_order
+        if id(bullet) in draft_order and candidate.quantified and entry["include"] and bullet["include"]:
+            bullet["required_evidence"] = True  # Claude's pick, with a measured result behind it
+        # Without Claude's ranking the ten best count. With it, Claude's own bullets don't use up
+        # that allowance: the eight strongest bullets it left out can still be offered.
+        beyond = undrafted > 8 if id(bullet) not in draft_order else rank > 10
+        if (beyond if draft_order else rank > 10) or not candidate.can_restore or candidate.score < 5:
+            continue
+        if not (entry["include"] and bullet["include"]):
+            if _already_shown(entry, bullet):
+                continue  # keep the wording already on the page; never print one result twice
+            entry["include"] = bullet["include"] = True
+            bullet["restored"] = bool(draft_order)  # yields to what Claude chose when the page is full
+            bullet.pop("capped", None)
+            changes.append({"type": "required_evidence", "where": entry["title"], "before": "", "after": bullet["text"],
+                            "fact_ids": bullet["fact_ids"], "reason": "Selected a stronger example for this role."})
+        bullet["required_evidence"] = bullet["role_evidence"] = True
+
+    def first_evidence(section):
+        return min((b["rank"] for e in section["entries"] if e["include"] for b in e["bullets"]
+                    if b["include"] and b.get("role_evidence")), default=float("inf"))
+
+    sections = content["sections"]
+    projects = next((s for s in sections if s["kind"] == "projects" and s.get("entries")), None)
+    for section in optional_research:
+        for entry in section["entries"]:
+            entry["optional_evidence"] = True
+    research = next(iter(optional_research), None)
+    if projects and research and sections.index(research) < sections.index(projects):
+        if first_evidence(projects) < first_evidence(research):
+            sections.remove(projects)
+            sections.insert(sections.index(research), projects)
+
+    for section in sections:
+        if section["kind"] not in EVIDENCE_SECTIONS:
+            continue
+        earlier = 0
+        for entry in section.get("entries", []):
+            if not entry["include"]:
+                entry["bullets"].sort(key=lambda b: b.get("rank", float("inf")))
+                continue
+            cap = entry_cap(section["kind"], earlier)
+            earlier += 1
+            selected = [b for b in entry["bullets"] if b["include"]]
+            # Rescued evidence can replace a weaker draft bullet at the entry cap.
+            selected.sort(key=keep_priority)
+            for bullet in selected[cap:]:
+                bullet["include"], bullet["capped"] = False, True
+                changes.append({"type": "trimmed", "where": entry["title"], "before": bullet["text"], "after": "",
+                                "fact_ids": bullet["fact_ids"], "reason": "Stronger evidence filled this entry's bullet limit."})
+            _order_entry(entry, draft_order, strength)
+        if section["kind"] == "projects":
+            section["entries"].sort(key=lambda e: min((b["rank"] for b in e["bullets"] if b["include"]), default=float("inf")))
+    _set_cut_order(content)
     return changes
 
 
@@ -1435,10 +1766,22 @@ def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: st
     if not plan.get("headline") and not any(title_in(t, core_title(job["title"] or "")) for t in master_titles(tex)):
         plan["headline"] = default_headline(tex, parsed, job["title"] or "")
     content, changes = plan_to_content(tex, plan, _contact(db, tex), avoid, master["id"])
+    title = (job.get("title") or "").casefold()
+    # Keep the original template order for research, data science and ML roles.
+    if (re.search(r"backend|back.end|software engineer|systems engineer|infrastructure", title)
+            and not re.search(r"machine learning|research|data scien|applied ai|\bml\b", title)):
+        sections = content["sections"]
+        project = next((s for s in sections if s["kind"] == "projects"), None)
+        research = next((s for s in sections if "research" in s["heading"].casefold()), None)
+        if project and research and sections.index(research) < sections.index(project):
+            sections.remove(project)
+            sections.insert(sections.index(research), project)
     content["job_id"] = job["id"]
     changes += expand_skill_acronyms(content, job["description"] or "")
+    confirmed = {row["id"] for row in db.all("SELECT id FROM facts WHERE status = 'confirmed'")}
     if plan["source"] == "paste":
-        changes += prioritize_required_evidence(content, parsed, tex)
+        changes += prioritize_required_evidence(content, parsed, tex, confirmed)
+    changes += rank_role_evidence(content, parsed, job, confirmed, trust_draft=plan["source"] != "heuristic")
     content["meta"] = {"job_title": core_title(job["title"] or ""), "company": job["company"] or "",
                        "keywords": [i["text"] for s in content["sections"] for g in s.get("skills", []) or [] for i in g["items"]][:12]}
     content, fit_changes = fit_tex(content, page_target(cfg))

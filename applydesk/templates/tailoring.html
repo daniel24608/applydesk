@@ -27,7 +27,9 @@
     {% if pending_counts.facts or pending_counts.experiences %}<p><a href="{{ url_for('main.profile') }}">Review and confirm imported experience</a></p>{% endif %}
     <form class="card" method="post" action="{{ url_for('main.jobs_paste') }}">
       {{ csrf() }}<input type="hidden" name="workflow" value="tailoring">
-      <label for="posting">Paste the job posting, including the title and company</label>
+      <label for="role-title">Job title as listed by the employer</label>
+      <input id="role-title" name="title" required>
+      <label for="posting">Paste the job posting</label>
       <textarea id="posting" name="description" rows="8" required></textarea>
       <button>Get Claude prompt</button>
     </form>

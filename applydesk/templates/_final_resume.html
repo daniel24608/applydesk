@@ -8,6 +8,9 @@
       </a>
     </div>
     {% if final_resume.extraction_ok %}<p class="small muted">ApplyDesk recovered the expected text in reading order from this file.{% if final_resume.plain_layout %} It used the plain layout because the LaTeX export could not be verified.{% endif %}</p>{% endif %}
+    {% if final_resume.fit_omitted %}<details class="note warn"><summary>This {{ final_resume.format|upper }} leaves out {{ final_resume.fit_omitted|length }} bullet(s) that are ticked in the editor, so it fits the page in this layout</summary><ul>
+      {% for item in final_resume.fit_omitted %}<li><strong>{{ item.where }}:</strong> {{ item.text }}</li>{% endfor %}
+    </ul></details>{% endif %}
     {% for issue in final_resume.issues %}<div class="note warn">{{ issue }}</div>{% endfor %}
     {% if final_resume.missing_terms %}<div class="note warn">Required terms to review: {{ final_resume.missing_terms|join(', ') }}.</div>{% endif %}
     {% if final_resume.review_requirements %}<details><summary>Qualifications to verify yourself</summary><ul>

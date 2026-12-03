@@ -387,6 +387,11 @@ def jobs_paste():
         flash(str(e), "error")
         return redirect(url_for("main.dashboard" if simple else "main.jobs"))
     if simple:
+        supplied_title = f.get("title", "").strip()
+        saved = db().one("SELECT title FROM jobs WHERE id=?", jid)
+        if supplied_title and saved["title"].lower().strip(" :") in {"responsibilities", "qualifications", "requirements", "untitled role", "about the role"}:
+            db().run("UPDATE jobs SET title=? WHERE id=?", supplied_title, jid)
+            J.reparse_job(db(), jid)
         aid = W.create_application(db(), cfg(), jid)
         return redirect(url_for("main.tailoring", aid=aid))
     flash(msg, "ok" if created else "warn")
