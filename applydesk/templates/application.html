@@ -86,7 +86,6 @@
               <pre class="ats-text">{{ tx.ready.ats_text }}</pre></details>
           </details>
         {% endif %}
-        {% if ver.content.headline %}<div class="note info">Headline under your name: <strong>{{ ver.content.headline }}</strong> (puts the posting's exact title on the page).</div>{% endif %}
         {% if ai_meta.title_suggestions %}<div class="note info"><strong>Title suggestions</strong> (your call; they change this resume only, not your master):
           {% for t in ai_meta.title_suggestions %}<form method="post" action="{{ url_for('main.app_tailor', aid=app.id) }}" class="row" style="margin:4px 0">{{ csrf() }}
             <span>{{ t.org }}: <del>{{ t.current }}</del> → <strong>{{ t.title }}</strong> <span class="small muted">{{ t.why }}</span></span>

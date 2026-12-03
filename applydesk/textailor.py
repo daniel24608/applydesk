@@ -205,24 +205,6 @@ def heuristic_plan(tex: dict, parsed: dict) -> dict:
             "notes": [], "questions": [], "summary": ""}
 
 
-def default_headline(tex: dict, parsed: dict, job_title: str) -> str | None:
-    """'Software Engineer | Python · C++ · SQL' when no entry title already carries the posting's title."""
-    ct = core_title(job_title)
-    if not ct or any(title_in(t, ct) for t in master_titles(tex)):
-        return None
-    vocab_items = [i for s in tex.get("sections", []) for g in s.get("groups", []) or [] for i in g["items"]]
-    want = list((parsed or {}).get("essential_terms") or []) + list((parsed or {}).get("preferred_terms") or [])
-    picks = []
-    for canon in want:
-        for i in vocab_items:
-            if canon in find_terms(i, strict=False) and i not in picks:
-                picks.append(i)
-                break
-        if len(picks) == 4:
-            break
-    return ct + (" | " + " · ".join(picks) if picks else "")
-
-
 # ---------------------------------------------------------------------------
 # AI prompt
 # ---------------------------------------------------------------------------
@@ -266,7 +248,6 @@ TRUTHFULNESS (hard rules: a program checks every bullet and flags violations to 
 
 Reply with ONLY one JSON object (no markdown fences, no commentary) in exactly this shape:
 {{"summary": "one sentence on the angle you took for this posting",
- "headline": "",
  "entries": [{{"id": "S1E0", "heading": "", "stack": "", "bullets": [{{"sources": ["S1E0B0", "S1E0A2"], "text": "Cut **~70%** of ...", "rank": 1, "why": "short reason"}}]}}],
  "skills": [{{"label": "Languages", "items": ["Python", "C++"]}}],
  "coursework": ["Machine Learning", "Database Systems"],
@@ -426,11 +407,11 @@ def build_prompt_text(tex: dict, job: dict, parsed: dict, avoid: list[str], page
     ct = core_title(job.get("title") or "") or "the posting's title"
     have = [t for t in master_titles(tex) if title_in(t, ct)]
     if have:
-        rule = f'It already appears in an entry title or heading option ("{have[0]}"); prefer that option and leave "headline" empty.'
+        rule = f'It already appears in an entry title or heading option ("{have[0]}"); prefer that option.'
     else:
-        rule = (f'It isn\'t in any entry title, so write "headline": one line under the name that starts with exactly '
-                f'"{ct}", then " | " and 3-4 of the posting\'s skills the master proves, separated by " · " '
-                f'(e.g. "{ct} | Python · C++ · SQL · Docker"). Skills only from the master.')
+        rule = ("It isn't in any entry title. Don't add a headline, summary or any other line under the name; the header "
+                'stays exactly as the template has it. If a job entry honestly supports a closer title, propose it in '
+                '"title_suggestions".')
     out = [RULES.format(pages=pages, avoid=", ".join(avoid) or "(none)", core_title=ct, title_rule=rule), ""]
     out.append(f"JOB POSTING: {job.get('title') or ''} at {job.get('company') or ''}")
     ess = ", ".join(sorted(set((parsed or {}).get("essential_terms") or [])))
@@ -741,21 +722,6 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
                 by = {norm(x): x for x in sec["lines"]}
                 lines[sec["id"]] = [by[norm(str(x))] for x in want if norm(str(x)) in by]
         plan["lines"] = lines or None
-    # Headline (exact posting title + skills the master proves)
-    hl = str(raw.get("headline") or "").strip()
-    if hl:
-        probs = headline_problems(hl, tex, plan.get("core_title") or "")
-        if probs:
-            plan["rejected"].append({"where": "Headline", "text": hl, "problems": probs})
-            # Keep Claude's headline minus the unsupported skills instead of discarding all of it.
-            bad = set(unsupported_headline_items(hl, tex))
-            head, _, tail = hl.partition("|")
-            kept = [x.strip() for x in re.split(r"[·•,]", tail) if x.strip() and x.strip() not in bad]
-            trimmed = head.strip() + (" | " + " · ".join(kept) if kept else "")
-            if bad and kept and not headline_problems(trimmed, tex, plan.get("core_title") or ""):
-                plan["headline"] = trimmed
-        else:
-            plan["headline"] = hl
     # Title suggestions: shown to you, never applied automatically
     subs = {e["id"]: e for _, e in iter_entries(tex) if e.get("macro") == "resumeSubheading"}
     plan["title_suggestions"] = []
@@ -786,32 +752,6 @@ def project_title_problems(title: str, e: dict) -> list[str]:
     context = " ".join([e.get("title") or "", e.get("stack") or ""] + [o.get("title", "") + " " + o.get("stack", "")
                                                                          for o in e.get("heading_options", [])])
     probs += grounding(title, srcs, context, e.get("blocked_numbers"))
-    return probs
-
-
-def unsupported_headline_items(hl: str, tex: dict) -> list[str]:
-    """Headline skills the master doesn't show in Skills, a project stack, a job title or coursework."""
-    vocab = master_vocab(tex)
-    shown = " | ".join([t for t in master_titles(tex)] + [b["text"] for s, e in iter_entries(tex)
-                                                          if s["kind"] == "education" for b in e["bullets"]])
-    tail = hl.split("|", 1)[1] if "|" in hl else ""
-    items = [x.strip() for x in re.split(r"[·•,]", tail) if x.strip()] if tail else []
-    return [x for x in items if norm(x) not in vocab and norm(re.sub(r"\s*\([^)]*\)", "", x)) not in vocab
-            and not title_in(shown, x)]
-
-
-def headline_problems(hl: str, tex: dict, ct: str) -> list[str]:
-    from .texresume import split_list
-    probs = []
-    if len(hl) > 110:
-        probs.append("headline is longer than one line")
-    if ct and not norm(hl).strip().startswith(norm(ct).strip()):
-        probs.append(f"headline must start with the posting's exact title (“{ct}”)")
-    bad = unsupported_headline_items(hl, tex)
-    if bad:
-        probs.append("skills not in your master: " + ", ".join(bad))
-    if FILLER.search(hl) or FIRST_PERSON.search(hl):
-        probs.append("no filler or first person")
     return probs
 
 
@@ -952,11 +892,6 @@ def plan_to_content(tex: dict, plan: dict, contact: dict, avoid: list[str], mast
                "ai": {k: plan.get(k) for k in ("source", "summary", "notes", "questions", "keywords_missing", "rejected",
                                                 "flagged", "title_suggestions")},
                "excluded_unconfirmed": 0}
-    if plan.get("headline"):
-        content["headline"] = plan["headline"]
-        changes.append({"type": "headline", "before": "", "after": plan["headline"],
-                        "reason": "The posting's exact title wasn't in any of your entry titles, so a one-line headline under "
-                                  "your name carries it (ATS title match), with skills your master proves."})
     return content, changes
 
 
@@ -1288,9 +1223,9 @@ def readiness(content: dict, job: dict, parsed: dict, tex: dict | None) -> dict:
         else "Missing: " + ", ".join(miss), "warn" if miss == ["phone"] else "fail")
     ct = core_title((job or {}).get("title") or "")
     if ct:
-        where = ("headline" if content.get("headline") and title_in(content["headline"], ct) else "an entry title")
         add("Posting's exact job title on the page", title_in(text, ct),
-            f"“{ct}” appears in {where}." if title_in(text, ct) else f"“{ct}” isn't on the page. Recruiters and ATS search by title.")
+            f"“{ct}” appears in an entry title." if title_in(text, ct)
+            else f"“{ct}” isn't in any entry title. Recruiters and ATS search by title; use a title suggestion if one fits.", "warn")
     kr = keyword_report(content, parsed, tex)
     if kr["essential_supportable"]:
         gap = [r["term"] for r in kr["rows"] if r["essential"] and r["status"] == "available"]
@@ -1805,8 +1740,6 @@ def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: st
     parsed = jload(job["parsed"], {})
     avoid = get_preferences(db)["avoid_words"]
     plan = plan or heuristic_plan(tex, parsed)
-    if not plan.get("headline") and not any(title_in(t, core_title(job["title"] or "")) for t in master_titles(tex)):
-        plan["headline"] = default_headline(tex, parsed, job["title"] or "")
     content, changes = plan_to_content(tex, plan, _contact(db, tex), avoid, master["id"])
     title = (job.get("title") or "").casefold()
     # Keep the original template order for research, data science and ML roles.
@@ -1901,10 +1834,6 @@ def apply_title_suggestion(db: DB, cfg, app_id: int, idx: int) -> int | None:
                 e["title"] = sug["title"]
                 sug["applied"] = True
                 extra = []
-                jt = (content.get("meta") or {}).get("job_title") or ""
-                if content.get("headline") and jt and title_in(sug["title"], jt):
-                    extra.append({"type": "headline", "before": content.pop("headline"), "after": "",
-                                  "reason": "The posting's title is now in an entry title, so the headline line isn't needed."})
                 content, fit_ch = fit_tex(content, page_target(cfg))
                 kept = [c for c in cur["changes"] if c.get("type") not in ("fit_cut", "fit_incomplete", "heading_trimmed")]
                 ch = {"type": "title_change", "where": e.get("org") or "", "before": before, "after": sug["title"],
