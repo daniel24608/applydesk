@@ -713,7 +713,8 @@ def test_activity_counts_are_not_outcomes_and_judgment_is_recognized():
                  "80% of flagged players lapsed, compared with 33% overall", "a flag rate tuned to the cost of a false accusation"):
         assert re.search(TX.DEPTH_CUES, text), text
     assert not re.search(TX.DEPTH_CUES, "fine-tuned layoutlm with pytorch and hugging face")
-    for phrase in ("Depth beats breadth", "Show judgment, not just output", "Outcome or activity count"):
+    for phrase in ("Depth beats breadth", "Show judgment, not just output", "Outcome or activity count",
+                   "A project left with a single bullet after that cut is dropped whole"):
         assert phrase in TX.RULES
 
 
