@@ -95,7 +95,7 @@ FILLER = re.compile(r"(?i)\b(successfully|various|in order to|very|really|basica
                     r"several different|hard-?working|passionate|team player|synergy|go-getter|results-driven|detail-oriented|"
                     r"self-starter|think outside the box|dynamic)\b")
 FIRST_PERSON = re.compile(r"(?i)\b(i|me|my|mine|we|our)\b")
-IRREGULAR_PAST = {"held", "led", "built", "ran", "cut", "won", "wrote", "made", "drove", "kept", "set", "grew", "took", "found",
+IRREGULAR_PAST = {"caught", "sped", "froze", "laid", "sent", "split", "read", "held", "led", "built", "ran", "cut", "won", "wrote", "made", "drove", "kept", "set", "grew", "took", "found",
                   "gave", "brought", "taught", "met", "sold", "spent", "began", "chose", "drew", "fed", "put", "rewrote", "rebuilt",
                   "shot", "spoke", "stood", "thought", "understood", "upheld", "withheld", "overcame", "oversaw", "undertook"}
 PRESENT_OK = {"comparing", "benchmarking", "building", "developing", "own", "owning", "lead", "leading", "designing",
@@ -227,7 +227,7 @@ ATS KEYWORDS
 4. Exact job title: the posting's title is "{core_title}". {title_rule}
 5. Mirror the posting's exact wording for skills, tools and concepts when the sources support it (posting says "model serving", source says "served via FastAPI" -> "model serving via FastAPI").
 6. Every required term the master supports must appear twice: once in Skills, spelled the way the posting spells it, and once inside a bullet that shows it in use. Give each supported required qualification its strongest example. Keep distinct required qualifications visible before repeating any one skill. Use the Skills section for tools the master lists, and use experience or project bullets to show those tools in context when supported. Everyday tools such as Git, Linux, Bash, Jira can stay in Skills unless the posting specifically asks how they were used.
-7. Acronyms: when the posting uses a term that has an acronym, write the full form with the acronym in parentheses the first time it appears on the page, then just the acronym: "machine learning (ML)", "Amazon Web Services (AWS)", "continuous integration/continuous deployment (CI/CD)", "natural language processing (NLP)", "large language models (LLMs)". Expand each acronym once on the whole page, in the place it costs least; never drop a technical detail to make room for an expansion.
+7. Acronyms: when the posting uses a term that has an acronym, write the full form with the acronym in parentheses the first time it appears on the page, then just the acronym: "machine learning (ML)", "Amazon Web Services (AWS)", "continuous integration/continuous deployment (CI/CD)", "natural language processing (NLP)", "large language models (LLMs)". Never expand acronyms every reader knows and nobody searches by their full form (API, AI, SQL, REST, UI, GPU, CPU, HTML, CSS, JSON, PDF): write them as they are. Expand each other acronym once on the whole page, in the place it costs least; never drop a technical detail to make room for an expansion.
 8. Never stuff keywords or list a skill the master doesn't show. A required skill the master can't support goes in keywords_missing.
 
 BULLET RULES
@@ -283,6 +283,7 @@ List entries in the order they should appear. Leave "heading"/"stack" empty to k
 def core_title(title: str) -> str:
     """'Software Engineer, New Grad (2027)' -> 'Software Engineer'. Keeps 'Intern' and seniority words."""
     t = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", title or "")
+    t = re.sub(r"^[\s#*•·|:\-–—]+", "", t)  # job boards prefix titles with tags and bullets: "#Engineer, ..."
     t = re.split(r"\s[-–—|:]\s|,|\s/\s", t)[0]
     t = re.sub(r"\b(I{1,3}|IV|L\d|\d{4})\b", " ", t)
     return re.sub(r"\s+", " ", t).strip(" -–")
@@ -304,7 +305,7 @@ def master_titles(tex: dict) -> list[str]:
 
 ACRONYMS = [("AWS", "Amazon Web Services"), ("GCP", "Google Cloud Platform"), ("ML", "machine learning"),
             ("NLP", "natural language processing"), ("LLMs", "large language models"), ("LLM", "large language model"),
-            ("CI/CD", "continuous integration/continuous deployment"), ("AI", "artificial intelligence"),
+            ("CI/CD", "continuous integration/continuous deployment"),
             ("RAG", "retrieval-augmented generation"), ("ETL", "extract, transform, load"),
             ("OOP", "object-oriented programming"), ("CV", "computer vision"), ("SWE", "software engineering")]
 
@@ -371,7 +372,8 @@ def resume_filename(name: str, job_title: str, ext: str = "pdf", year: int | Non
     """First_Last_Role_Year.pdf: the name a recruiter downloads and an ATS indexes."""
     from datetime import date
     def part(x):
-        return "_".join(w for w in re.sub(r"[^A-Za-z0-9+#]+", " ", x or "").split())
+        words = (w.lstrip("#+") for w in re.sub(r"[^A-Za-z0-9+#]+", " ", x or "").split())  # keeps C++ and C#
+        return "_".join(w for w in words if w)
     pieces = [part(name) or "Resume", part(core_title(job_title)), str(year or date.today().year)]
     return "_".join(p for p in pieces if p) + "." + ext
 
@@ -1369,6 +1371,33 @@ def unbacked_skills(content: dict, parsed: dict | None = None) -> list[str]:
     return out
 
 
+def drop_unbacked_skills(content: dict, parsed: dict | None = None) -> list[dict]:
+    """After the page fit: take out Skills items that nothing left on the page shows and the posting doesn't
+    ask for (typically a tool whose only bullet was cut), so the printed resume needs no hand editing."""
+    loose = set(unbacked_skills(content, parsed))
+    changes = []
+    if not loose:
+        return changes
+    for s in content.get("sections", []):
+        groups = s.get("skills")
+        if not groups:
+            continue
+        for g in groups:
+            kept = []
+            for item in g["items"]:
+                name = item["text"] if isinstance(item, dict) else str(item)
+                if name in loose and "language" not in (g.get("label") or "").casefold():
+                    changes.append({"type": "skill_dropped", "where": g.get("label") or "Skills", "before": name, "after": "",
+                                    "fact_ids": list(item.get("fact_ids") or []) if isinstance(item, dict) else [],
+                                    "reason": "No bullet or project stack left on the page shows it, and the posting doesn't "
+                                              "ask for it. It is still in your master."})
+                else:
+                    kept.append(item)
+            g["items"] = kept
+        s["skills"] = [g for g in groups if g["items"]]
+    return changes
+
+
 def keyword_report(content: dict, parsed: dict, tex: dict | None) -> dict:
     from .render import resume_lines
     from .jd import term_display
@@ -1829,7 +1858,8 @@ def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: st
     content, changes = plan_to_content(tex, plan, _contact(db, tex), avoid, master["id"])
     title = (job.get("title") or "").casefold()
     # Keep the original template order for research, data science and ML roles.
-    if (re.search(r"backend|back.end|software engineer|systems engineer|infrastructure", title)
+    if (re.search(r"backend|back.end|front.?end|full.?stack|software (?:engineer|developer)|systems engineer|platform|"
+                      r"infrastructure|web developer|application developer", title)
             and not re.search(r"machine learning|research|data scien|applied ai|\bml\b", title)):
         sections = content["sections"]
         project = next((s for s in sections if s["kind"] == "projects"), None)
@@ -1853,6 +1883,8 @@ def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: st
         if more is not None:
             fit_changes = more
     changes += fit_changes
+    if plan["source"] != "heuristic":
+        changes += drop_unbacked_skills(content, parsed)
     content["ai"]["verb_notes"] = page_verb_notes(content)
     vid = save_version(db, app_id, content, changes, origin)
     for q in (plan.get("questions") or []):
