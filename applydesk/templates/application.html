@@ -93,6 +93,8 @@
             {% if t.applied %}<span class="badge ok">applied</span>{% else %}<button class="secondary" name="action" value="apply_title">Use this title</button>{% endif %}
           </form>{% endfor %}</div>{% endif %}
         {% if ai_meta.summary %}<p><strong>Angle:</strong> {{ ai_meta.summary }}</p>{% endif %}
+        {% if ai_meta.review %}<div class="note info"><strong>Claude's three graders</strong>{% if ai_meta.review.revisions %} (after {{ ai_meta.review.revisions }} revision{{ 's' if ai_meta.review.revisions != 1 }}){% endif %}. These are Claude grading its own draft, so read the reasoning, not just the score.
+          {% for g in ai_meta.review.grades %}<div style="margin:4px 0"><span class="badge {{ 'ok' if g.score >= 8 else 'warn' }}">{{ g.grader }}: {{ g.score }}/10</span> {{ g.reasoning }}{% if g.weakest %} <span class="small muted">Weakest: {{ g.weakest }}</span>{% endif %}</div>{% endfor %}</div>{% endif %}
         {% for n in ai_meta.notes or [] %}<div class="note info">{{ n }}</div>{% endfor %}
         {% for n in ai_meta.verb_notes or [] %}<div class="note warn">{{ n }}</div>{% endfor %}
         {% if tx.polish_prompt %}
