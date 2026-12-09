@@ -57,7 +57,7 @@ Hard rules (a program checks every rewrite and discards any that break them):
 1. Use ONLY the facts listed under each bullet. Do not add numbers, percentages, tools, technologies, outcomes, team sizes, users, or responsibilities that aren't stated there.
 2. Start with a precise past-tense action verb that matches what the person actually did (e.g. analyzed, diagnosed, built, automated, presented, coordinated). Don't upgrade the contribution: never use led, managed, supervised, mentored, owned, directed or similar unless the facts already say so.
 3. Attribute team work accurately. If the facts describe a team effort, keep that clear (e.g. "with a 5-person team", "collaborated with"), and describe the person's own part.
-4. Include a measurable outcome only when the facts give one. Otherwise use verified scope (volume, frequency, audience) or a concrete qualitative result from the facts.
+4. Include a measurable outcome only when the facts give one. Otherwise use verified scope (volume, frequency, audience) or a concrete qualitative result from the facts. A count of tests, checks or API calls is the size of the work, not its result: don't lead with it. When the facts give the reason for a choice, a diagnosis, a trade-off or a baseline the result was compared with, keep it; it shows more than a second tool name.
 5. Be concise: 1-2 lines (under ~200 characters). Cut filler, cliches and repeated phrasing. Vary opening verbs across bullets in the same entry. Keep technical terms.
 6. Use the employer's wording from the requirements only when it accurately describes the same thing the facts say.
 7. Never use these avoid-listed words: {avoid}

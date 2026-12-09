@@ -214,23 +214,26 @@ RULES = """You are a senior technical recruiter and resume writer. Tailor the ca
 The resume must survive three readers: (1) the ATS parser and its keyword ranking, (2) a recruiter's 7-second skim of the bold titles, technologies and numbers, (3) an engineer who will ask the candidate to defend every noun, number and acronym on it.
 
 SELECTION (halo effect: the strongest, most relevant evidence goes where it's seen first)
-1. Choose entries and bullets that prove the posting's required qualifications first, then preferred ones. Drop entries that don't help this job. A typical page: Education, relevant work/research experience (2-3 bullets each, up to 4 for the single most relevant role), the 3-4 most relevant projects (2-3 bullets each), Skills.
+1. Choose entries and bullets that prove the posting's required qualifications first, then preferred ones. Drop entries that don't help this job. A typical page: Education, relevant work/research experience (2-3 bullets each, up to 4 for the single most relevant role), the 2-4 most relevant projects, Skills.
+1a. Depth beats breadth. The one or two entries that best prove this job get 3 bullets each (what was built, the hardest problem or decision, the result) before a weaker project gets a second bullet or a marginal project gets onto the page. A third bullet that shows judgment on the strongest project is worth more than a fourth project with one generic bullet.
 2. Keep work and research experience in the master's order. Order projects by relevance, most relevant first. Prefer independent, deployed or research projects over routine course assignments. Within an entry, put the bullet most relevant to this posting first. The program keeps your order and your ranks, so they decide what a recruiter sees first and what survives the page fit.
-2a. Rank by proof, not by vocabulary: a measured result that demonstrates one of the posting's responsibilities outranks a bullet that only names a matching tool. A deployed or real-user result from a job outranks a comparable project result. When the posting is vague or names no stack, lead with production impact and then show distinct engineering outcomes (for example debugging, reliability, testing, delivery to users), one strong example each, before a second bullet from any project.
+2a. Rank by proof, not by vocabulary: a measured result that demonstrates one of the posting's responsibilities outranks a bullet that only names a matching tool. A deployed or real-user result from a job outranks a comparable project result. When the posting is vague or names no stack, lead with production impact and then show distinct engineering outcomes (for example debugging, reliability, testing, delivery to users), drawn first from the entries you are showing in depth.
 2b. One result appears once on the page. Never use two wordings of the same result, and never cite a primary bullet and its alternate in separate bullets. Every bullet must stand on its own: if it refers to something another bullet introduces ("each edit", "the pipeline"), name the thing or keep the two together with the introducing bullet ranked higher.
+2c. Show judgment, not just output. The engineer reading this page looks for evidence the candidate understood the problem. Search each entry's primary bullets AND alternates for a diagnosis (what was traced to what), a design choice with its reason, a trade-off, a comparison against a baseline or a simpler method, or a bug found and fixed. When an entry's sources hold one, at least one of its bullets must carry it, in concrete technical terms taken from the sources, and it outranks a bullet that only reports a count.
+2d. Outcome or activity count: a result is something that changed or was shown (time saved, throughput, accuracy against a baseline, errors caught, a decision supported). The number of tests, checks, API calls, stopping conditions or evaluation scenarios is the size of the work, not its result. Use such a count only as supporting scale inside a bullet about something else, never as the bullet's lead, never in bold, and at most once per entry.
 3. Supply about 15% MORE bullets than fit and give every bullet a global "rank" (1 = most important on the page). The program compiles the PDF and removes the highest ranks until it fits exactly {pages} page(s). One page holds roughly 16-20 two-line bullets with this template.
 
 ATS KEYWORDS
 4. Exact job title: the posting's title is "{core_title}". {title_rule}
 5. Mirror the posting's exact wording for skills, tools and concepts when the sources support it (posting says "model serving", source says "served via FastAPI" -> "model serving via FastAPI").
 6. Every required term the master supports must appear twice: once in Skills, spelled the way the posting spells it, and once inside a bullet that shows it in use. Give each supported required qualification its strongest example. Keep distinct required qualifications visible before repeating any one skill. Use the Skills section for tools the master lists, and use experience or project bullets to show those tools in context when supported. Everyday tools such as Git, Linux, Bash, Jira can stay in Skills unless the posting specifically asks how they were used.
-7. Acronyms: when the posting uses a term that has an acronym, write the full form with the acronym in parentheses the first time it appears on the page, then just the acronym: "machine learning (ML)", "Amazon Web Services (AWS)", "continuous integration/continuous deployment (CI/CD)", "natural language processing (NLP)", "large language models (LLMs)".
+7. Acronyms: when the posting uses a term that has an acronym, write the full form with the acronym in parentheses the first time it appears on the page, then just the acronym: "machine learning (ML)", "Amazon Web Services (AWS)", "continuous integration/continuous deployment (CI/CD)", "natural language processing (NLP)", "large language models (LLMs)". Expand each acronym once on the whole page, in the place it costs least; never drop a technical detail to make room for an expansion.
 8. Never stuff keywords or list a skill the master doesn't show. A required skill the master can't support goes in keywords_missing.
 
 BULLET RULES
-9. Defensible formula: strong past-tense action verb + the system and what the candidate did with which technology + the constraint or scale + the measurable result. With a metric, lead with the result: "Cut X by Y% by doing Z" (XYZ form). Ongoing work ("In Progress") uses present tense.
-10. Use numbers explicitly stated in the cited sources and preserve their scope, units and meaning. When the source gives no number, describe the supported outcome, scope or method in words. Never use a number from DO NOT USE.
-11. Bold with **double asterisks** the key metric(s) AND the 1-2 posting technologies the bullet proves, so a skimming recruiter sees stack and impact. At most 3 bold phrases per bullet; never bold whole clauses.
+9. Defensible formula: strong past-tense action verb + the system and what the candidate did with which technology + the constraint or scale + the measurable result. Where the sources give the reason for a choice or what made the work hard, say it in a short clause; it is worth more than a second tool name. When the candidate's action caused a measured result, lead with the result: "Cut X by Y% by doing Z" (XYZ form). When the number is an evaluation score or a finding, lead with what was built or decided and end on the number ("Built evaluation harnesses ... that showed a 25% gain"); never write "Measured/Scored/Achieved N by building..." and never credit a score to leading a team. Ongoing work ("In Progress") uses present tense.
+10. Use numbers explicitly stated in the cited sources and preserve their scope, units and meaning. When the source gives no number, describe the supported outcome, scope or method in words. A number means little without its comparison: when the sources give a before/after, a base rate or a baseline, keep both sides. Never use a number from DO NOT USE.
+11. Bold with **double asterisks** the outcome metric(s) first, then at most one technology the posting names and the bullet proves, so a skimming recruiter sees impact before stack. A bullet with a real outcome always has it in bold. Never bold an activity count (rule 2d) or whole clauses. At most 3 bold phrases per bullet.
 12. Lines must end near the right margin: one full line (about 95-110 characters) or two full lines (about 190-215 characters). Never a line holding only a few words; never three lines.
 13. Builder, not bystander: precise verbs (built, cut, raised, designed, deployed, diagnosed, benchmarked, automated, shipped...). Never Helped, Worked on, Assisted, Participated, Responsible for, Utilized, "demonstrated proficiency" or "proven track record". No first person, filler or clichés.
 14. Vary opening verbs: no verb opens more than two bullets on the page, or two bullets in one entry.
@@ -241,7 +244,7 @@ TRUTHFULNESS (hard rules: a program checks every bullet and flags violations to 
 17. Leadership verbs (led, managed, mentored, owned, spearheaded...) only when the sources say so. Keep team attribution when the sources describe team work.
 18. Organizations and dates never change. A job title changes only to one of its HEADING OPTIONS. If a different title would match this posting better and is defensible from the role's bullets (e.g. "Machine Learning Engineer Intern" -> "Software Engineer Intern" for a software engineering posting), put it in "title_suggestions"; the candidate decides, so don't apply it yourself.
 19. Projects: pick a HEADING/STACK OPTION, or write a clearer project title that keeps the project's own name (the part before " – ", if any) and uses only words its bullets and stack support.
-20. Skills: only items in the master's Skills section or project stacks. Keep the category labels, put the posting's skills first in each category, and drop items irrelevant to this role so it reads as a specialist, not a list of everything.
+20. Skills: only items in the master's Skills section or project stacks. Keep the category labels, put the posting's skills first in each category, and drop items irrelevant to this role so it reads as a specialist, not a list of everything. Apart from languages and everyday tools, list a skill only when a bullet or project stack on the page shows it in use or the posting asks for it; an interviewer will ask about every one.
 21. Coursework: only courses in the master; the 4-6 most relevant, most relevant first (aim for one line).
 22. Follow the AUTHOR'S NOTES whenever they apply to this employer or role type. They are the candidate's own instructions.
 23. Never use these avoid-listed words: {avoid}
@@ -1265,6 +1268,10 @@ def readiness(content: dict, job: dict, parsed: dict, tex: dict | None) -> dict:
                     over.append(f"{e.get('title')} ({on})")
                 n_inc += 1 if on else 0
         add("2–3 bullets per entry (4 for the top role)", not over, "Within limits." if not over else "Too many: " + ", ".join(over), "warn")
+    loose = unbacked_skills(content, parsed)
+    if any(s_.get("skills") for s_ in content.get("sections", [])):
+        add("Listed skills are shown in use", not loose, "Every skill has an entry or the posting behind it." if not loose
+            else "Nothing on the page shows: " + ", ".join(loose) + ". Drop them or keep a bullet that uses them.", "warn")
     for s_ in content.get("sections", []):
         for e in s_.get("entries", []) or []:
             for b in e["bullets"]:
@@ -1297,6 +1304,33 @@ def readiness(content: dict, job: dict, parsed: dict, tex: dict | None) -> dict:
 
 # Tools every engineer uses: listing them in Skills is enough; nobody expects a bullet proving them.
 BASELINE_TOOLS = {"git", "linux", "bash", "jira", "confluence"}
+
+
+def unbacked_skills(content: dict, parsed: dict | None = None) -> list[str]:
+    """Skills listed on the page that no shown entry (title, stack or bullet) uses and the posting doesn't
+    ask for. An interviewer can ask about any of them, so each should have something behind it."""
+    shown = []
+    for s in content.get("sections", []):
+        for e in s.get("entries", []) or []:
+            if not e.get("include", True):
+                continue
+            shown += [e.get("title") or "", e.get("stack") or "", (e.get("tex") or {}).get("stack") or ""]
+            shown += [b["text"] for b in e["bullets"] if b.get("include")]
+    text = "\n".join(shown)
+    used, low = set(find_terms(text, strict=False)), text.casefold()
+    asked = set((parsed or {}).get("terms", {}) or {})
+    out = []
+    for s in content.get("sections", []):
+        for g in s.get("skills", []) or []:
+            if "language" in (g.get("label") or "").casefold():
+                continue  # a language is assumed from the degree and the projects around it
+            for item in g["items"]:
+                name = item["text"] if isinstance(item, dict) else str(item)
+                terms = set(find_terms(name, strict=False))
+                if terms & (used | asked | BASELINE_TOOLS) or name.casefold() in low or name.casefold() in BASELINE_TOOLS:
+                    continue
+                out.append(name)
+    return out
 
 
 def keyword_report(content: dict, parsed: dict, tex: dict | None) -> dict:
@@ -1463,6 +1497,16 @@ OUTCOME_ACTION = r"\b(?:cut|raised|reduced|increased|deployed|recommended|traced
 QUANTIFIED_ACTION = OUTCOME_ACTION[:-3] + r"|reached|measured|improved|detected|eliminated|saved|collected|processed)\b"
 # A count or figure of two or more digits, or one with a unit. Version-like numbers (C++17, YOLOv4) don't count.
 MEASURED_FIGURE = r"(?<![\w+.\-])(?:\d[\d,.]*\d|\d\s*(?:%|[km]\b|\+|ms\b|/sec\b))"
+# The size of the work, not its result: "37 unit tests", "43K+ API calls", "4 stopping conditions".
+# Such a figure does not make a bullet a measured outcome.
+ACTIVITY_COUNT = (r"[~≈]?\d[\d,.]*\s*[km]?\+?(?:[\s-]+[a-z][\w./-]*){0,3}?[\s-]+"
+                  r"(?:tests?|test suite|checks?|calls?|requests|scenarios|conditions|fixtures?|commits|endpoints|scripts|"
+                  r"modules|files|lines|runs|stages|topics)\b")
+# Judgment shown in the bullet: a diagnosis, a trade-off, a comparison with a baseline, a reasoned choice.
+DEPTH_CUES = (r"\b(?:traced|root.caus\w*|diagnos\w*|debugg\w*|bottleneck|trad(?:e|es|ed|ing)\b[\w ]{0,30}\bfor\b|trade.off|"
+              r"tuned to|instead of|rather than|compared (?:with|to|against)|versus|vs\.?|baselines?|base rate|"
+              r"recommended\b.{0,60}\bafter|pre.sizing|lock.free|cache.line|bootstrap|leakage|ablation\w*)\b")
+DEPTH_BONUS = 2.0
 # A bullet moves ahead of one Claude placed earlier in the same entry only on this much stronger evidence.
 REORDER_MARGIN = 3.0
 # Claude is asked for more ranked bullets than fit a page (16-20). A draft with at least this many is
@@ -1488,6 +1532,7 @@ class EvidenceCandidate:
     words: set[str]
     signals: set[int]
     quantified: bool = False  # states an outcome with a figure
+    depth: bool = False       # shows a diagnosis, trade-off or comparison
 
 
 def rank_role_evidence(content: dict, parsed: dict, job: dict, confirmed: set[int], trust_draft: bool = False) -> list[dict]:
@@ -1542,12 +1587,14 @@ def rank_role_evidence(content: dict, parsed: dict, job: dict, confirmed: set[in
                     portable = {len(themes) + i for i, evidence in enumerate(TRANSFERABLE_ENGINEERING)
                                 if re.search(evidence, body)}
                 result = bool(re.search(OUTCOME_ACTION, body))
-                measured = bool(re.search(r"\d\s*(?:%|[km]\b|\+|ms\b|/sec\b)", body))
-                quantified = bool(re.search(QUANTIFIED_ACTION, body) and re.search(MEASURED_FIGURE, body))
+                outcomes = re.sub(ACTIVITY_COUNT, " ", body)  # counts of tests, calls or checks are not results
+                measured = bool(re.search(r"\d\s*(?:%|[km]\b|\+|ms\b|/sec\b)", outcomes))
+                quantified = bool(re.search(QUANTIFIED_ACTION, body) and re.search(MEASURED_FIGURE, outcomes))
+                depth = bool(re.search(DEPTH_CUES, body))
                 overlap = min(3, relevance(body, idx))
                 term_hits = set(find_terms(body, strict=True)) & specific_terms
                 score = affinity + overlap + min(2, len(term_hits) * 0.5)
-                score += 1.5 * result + measured
+                score += 1.5 * result + measured + DEPTH_BONUS * depth
                 outcome = re.split(r"\bby\b", main, maxsplit=1)[0]
                 if portable or any(re.search(themes[i][1], outcome) for i in primary):
                     score += 3 * bool(re.search(MEASURED_CHANGE, outcome))
@@ -1561,7 +1608,7 @@ def rank_role_evidence(content: dict, parsed: dict, job: dict, confirmed: set[in
                     score += 0.75  # prefer equally strong wording Claude already selected
                 can_restore = affinity >= 4 or bool(portable) or professional_impact or (bool(term_hits) and overlap >= 1)
                 candidates.append(EvidenceCandidate(entry, bullet, score, can_restore, content_tokens(body),
-                                                    signals | portable, quantified))
+                                                    signals | portable, quantified, depth))
 
     ranked = []
     used_per_entry = {}
@@ -1571,7 +1618,10 @@ def rank_role_evidence(content: dict, parsed: dict, job: dict, confirmed: set[in
             duplicate = max((len(candidate.words & previous.words) / max(1, len(candidate.words | previous.words))
                              for previous in ranked), default=0)
             repeated_signal = any(candidate.signals and candidate.signals <= previous.signals for previous in prior)
-            return candidate.score - 4 * duplicate - len(prior) - 1.5 * repeated_signal
+            # A further bullet from an entry costs less when it adds judgment the entry hasn't shown yet:
+            # three bullets deep on the strongest project beat one bullet each on three.
+            adds_depth = candidate.depth and not any(previous.depth for previous in prior)
+            return candidate.score - 4 * duplicate - len(prior) * (0.5 if adds_depth else 1) - 1.5 * repeated_signal
 
         best = max(range(len(candidates)), key=lambda i: priority(candidates[i]))
         candidate = candidates.pop(best)

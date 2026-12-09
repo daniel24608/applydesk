@@ -695,3 +695,36 @@ def test_complete_claude_draft_is_not_held_to_the_usual_bullets_per_entry():
     shown = [b for b in full["sections"][0]["entries"][0]["bullets"] if b["include"]]
     assert [b["rank"] for b in shown] == [1, 2, 3, 4, 5] == list(range(1, TX.FULL_DRAFT_ENTRY_CAP + 1))  # by rank, to the ceiling
     assert sum(b["include"] for b in thin["sections"][0]["entries"][0]["bullets"]) == 3  # a thin draft keeps the usual limit
+
+
+def test_activity_counts_are_not_outcomes_and_judgment_is_recognized():
+    import re
+
+    def outcome_figure(text):
+        return bool(re.search(TX.MEASURED_FIGURE, re.sub(TX.ACTIVITY_COUNT, " ", text.casefold())))
+
+    assert not outcome_figure("Ran 37 unit tests and observed no ThreadSanitizer race reports")
+    assert not outcome_figure("Guarded every run with 18 automated data-quality checks and a 122-test suite")
+    assert not outcome_figure("Bounded usage with 4 stopping conditions across 43K+ Riot API calls")
+    assert outcome_figure("Raised matching throughput from 8.5M to 14M messages/sec")
+    assert outcome_figure("Reached 94% field-level accuracy across 800+ documents")
+    assert outcome_figure("Achieved 83-91% core-logic test coverage across 36 offline tests")  # the coverage, not the count
+    for text in ("traced multi-millisecond stalls to hash-map rehashing", "trading some throughput for accuracy",
+                 "80% of flagged players lapsed, compared with 33% overall", "a flag rate tuned to the cost of a false accusation"):
+        assert re.search(TX.DEPTH_CUES, text), text
+    assert not re.search(TX.DEPTH_CUES, "fine-tuned layoutlm with pytorch and hugging face")
+    for phrase in ("Depth beats breadth", "Show judgment, not just output", "Outcome or activity count"):
+        assert phrase in TX.RULES
+
+
+def test_skills_nothing_on_the_page_uses_are_reported():
+    content = {"contact": {}, "sections": [
+        {"heading": "Projects", "kind": "projects", "entries": [
+            {"title": "Order Book", "stack": "C++17, ThreadSanitizer", "include": True, "bullets": [
+                {"text": "Deployed the matching service with Docker", "include": True},
+                {"text": "Built a lock-free ring buffer", "include": False}]}]},
+        {"heading": "Technical Skills", "kind": "skills", "skills": [
+            {"label": "Languages", "items": [{"text": "Go"}]},
+            {"label": "Systems", "items": [{"text": "Docker"}, {"text": "Lock-Free Concurrency"}, {"text": "Kubernetes"},
+                                           {"text": "ThreadSanitizer"}, {"text": "Git"}]}]}]}
+    assert TX.unbacked_skills(content, {"terms": {"kubernetes": "Kubernetes"}}) == ["Lock-Free Concurrency"]
