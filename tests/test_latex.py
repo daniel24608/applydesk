@@ -729,3 +729,24 @@ def test_skills_nothing_on_the_page_uses_are_reported():
             {"label": "Systems", "items": [{"text": "Docker"}, {"text": "Lock-Free Concurrency"}, {"text": "Kubernetes"},
                                            {"text": "ThreadSanitizer"}, {"text": "Git"}]}]}]}
     assert TX.unbacked_skills(content, {"terms": {"kubernetes": "Kubernetes"}}) == ["Lock-Free Concurrency"]
+
+
+def test_three_graders_are_requested_read_and_kept_with_the_version():
+    for phrase in ("three graders", '"ATS screen"', '"Recruiter skim"', '"Hiring engineer"', "Revise at most twice", '"grades"'):
+        assert phrase in TX.RULES
+    raw = {"grades": [{"grader": "ATS screen", "score": 9, "reasoning": "Title and terms present.", "weakest": "No CI/CD."},
+                      {"grader": "Recruiter skim", "score": "7.5", "reasoning": "Impact is clear."},
+                      {"grader": "Hiring engineer", "score": 14, "reasoning": "Deep."}, "junk", {"grader": "x", "score": "n/a"}],
+           "revisions": "1"}
+    review = TX.read_grades(raw)
+    assert [(g["grader"], g["score"]) for g in review["grades"]] == [("ATS screen", 9), ("Recruiter skim", 7.5), ("Hiring engineer", 10)]
+    assert review["revisions"] == 1 and review["grades"][0]["weakest"] == "No CI/CD."
+    assert TX.read_grades({}) is None  # an older reply without grades still works
+    import json
+    m = model()
+    data = json.loads(ai_reply())
+    assert TX.validate_plan(m, data, [])["review"] is None
+    data.update(raw)
+    plan = TX.validate_plan(m, data, [])
+    content, _ = TX.plan_to_content(m, plan, {}, [], None)
+    assert content["ai"]["review"]["grades"][2]["score"] == 10

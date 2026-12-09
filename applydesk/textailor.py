@@ -249,6 +249,15 @@ TRUTHFULNESS (hard rules: a program checks every bullet and flags violations to 
 22. Follow the AUTHOR'S NOTES whenever they apply to this employer or role type. They are the candidate's own instructions.
 23. Never use these avoid-listed words: {avoid}
 
+REVIEW BEFORE YOU REPLY (three graders)
+24. Draft the whole resume first, then grade that draft as three separate graders. Each reads only the page, as the reader it stands for, and gives a score out of 10 with its reasoning:
+   - "ATS screen": the exact job title, the required terms the master supports (in Skills and in a bullet), acronyms, standard sections.
+   - "Recruiter skim": what the bold text and the first bullet of each entry say in 7 seconds. Is the impact real, relevant to this posting and easy to see?
+   - "Hiring engineer": depth and defensibility. Do the bullets show diagnosis, design choices and trade-offs, with baselines for the numbers? Is every skill, noun and number one the candidate could be questioned on? Are any bullets tool lists or activity counts?
+25. Grade strictly: 10 means this grader would change nothing, 7 means competent but forgettable, 5 or below means it would be passed over. Each grader must name the weakest bullet or gap it found. Never raise a score to be encouraging.
+26. If any grader scores below 8, revise the draft to fix what that grader named, using only the master's facts, and grade again. Revise at most twice. A weakness the master cannot fix (a required skill it lacks, a result with no baseline) stays in the reasoning and keeps the score down; also put it in notes_for_candidate so the candidate can add the fact.
+27. Report the final grades for the resume you return, with "revisions" set to how many times you revised.
+
 Reply with ONLY one JSON object (no markdown fences, no commentary) in exactly this shape:
 {{"summary": "one sentence on the angle you took for this posting",
  "entries": [{{"id": "S1E0", "heading": "", "stack": "", "bullets": [{{"sources": ["S1E0B0", "S1E0A2"], "text": "Cut **~70%** of ...", "rank": 1, "why": "short reason"}}]}}],
@@ -259,7 +268,11 @@ Reply with ONLY one JSON object (no markdown fences, no commentary) in exactly t
  "keywords_covered": ["..."],
  "keywords_missing": ["required skills the master can't support"],
  "notes_for_candidate": ["short, specific notes, e.g. a gap to fill or a project link worth adding"],
- "questions": ["a question whose answer would make a bullet stronger (only if useful)"]}}
+ "questions": ["a question whose answer would make a bullet stronger (only if useful)"],
+ "grades": [{{"grader": "ATS screen", "score": 8, "reasoning": "two or three sentences", "weakest": "the weakest bullet or gap"}},
+            {{"grader": "Recruiter skim", "score": 8, "reasoning": "...", "weakest": "..."}},
+            {{"grader": "Hiring engineer", "score": 7, "reasoning": "...", "weakest": "..."}}],
+ "revisions": 1}}
 List entries in the order they should appear. Leave "heading"/"stack" empty to keep the current ones. Omit an entry to leave it off the resume. Omit "activities" to keep that section as is, or give an empty list to drop it."""
 
 
@@ -604,6 +617,28 @@ def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: li
     return probs
 
 
+def read_grades(raw: dict) -> dict | None:
+    """The three graders' final scores from Claude's reply: {"grades": [...], "revisions": n}, or None."""
+    out = []
+    for g in raw.get("grades") or []:
+        if not isinstance(g, dict):
+            continue
+        try:
+            score = float(g.get("score"))
+        except (TypeError, ValueError):
+            continue
+        score = max(0.0, min(10.0, score))
+        out.append({"grader": str(g.get("grader") or "Grader")[:40], "score": int(score) if score == int(score) else round(score, 1),
+                    "reasoning": str(g.get("reasoning") or "").strip()[:600], "weakest": str(g.get("weakest") or "").strip()[:300]})
+    if not out:
+        return None
+    try:
+        revisions = max(0, min(9, int(raw.get("revisions") or 0)))
+    except (TypeError, ValueError):
+        revisions = 0
+    return {"grades": out[:3], "revisions": revisions}
+
+
 def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -> dict:
     """Resolve an AI reply against the master. Wording the fact checks question is kept and flagged for review."""
     from .rubric import check_bullet
@@ -615,6 +650,7 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
             "notes": [str(x)[:400] for x in (raw.get("notes_for_candidate") or []) if str(x).strip()][:8],
             "questions": [str(x)[:400] for x in (raw.get("questions") or []) if str(x).strip()][:6],
             "keywords_missing": [str(x)[:60] for x in (raw.get("keywords_missing") or [])][:20],
+            "review": read_grades(raw),
             "rejected": [], "flagged": [], "core_title": core_title(job_title)}
     seen_entries, rank_fallback = set(), 1000
     for re_ in raw.get("entries") or []:
@@ -893,7 +929,7 @@ def plan_to_content(tex: dict, plan: dict, contact: dict, avoid: list[str], mast
     content = {"contact": contact, "sections": sections, "master_resume_id": master_id, "generated_at": now(),
                "tex": {"preamble": tex["preamble"], "header": tex["header"]},
                "ai": {k: plan.get(k) for k in ("source", "summary", "notes", "questions", "keywords_missing", "rejected",
-                                                "flagged", "title_suggestions")},
+                                                "flagged", "title_suggestions", "review")},
                "excluded_unconfirmed": 0}
     return content, changes
 
