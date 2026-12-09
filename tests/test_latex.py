@@ -750,3 +750,26 @@ def test_three_graders_are_requested_read_and_kept_with_the_version():
     plan = TX.validate_plan(m, data, [])
     content, _ = TX.plan_to_content(m, plan, {}, [], None)
     assert content["ai"]["review"]["grades"][2]["score"] == 10
+
+
+def test_tagged_titles_known_acronyms_and_unbacked_skills_need_no_hand_editing():
+    assert TX.core_title("#Engineer, Full-Stack Platform Development") == "Engineer"
+    assert TX.resume_filename("Robin Example", "#Engineer, Full-Stack Platform Development", "pdf", 2026) == "Robin_Example_Engineer_2026.pdf"
+    assert TX.resume_filename("Robin Example", "C++ Developer", "pdf", 2026) == "Robin_Example_C++_Developer_2026.pdf"
+    assert TX.acronym_pairs("We build AI applications and APIs on AWS", "Built AI tools on AWS") == [
+        {"acronym": "AWS", "full": "Amazon Web Services", "ok": False, "missing": "Amazon Web Services"}]
+    assert "Never expand acronyms every reader knows" in TX.RULES
+    content = {"contact": {}, "sections": [
+        {"heading": "Projects", "kind": "projects", "entries": [
+            {"title": "Order Book", "stack": "C++17", "include": True, "bullets": [
+                {"text": "Deployed the matching service with Docker", "include": True},
+                {"text": "Ran the suite under ThreadSanitizer", "include": False}]}]},
+        {"heading": "Technical Skills", "kind": "skills", "skills": [
+            {"label": "Languages", "items": [{"text": "Go", "fact_ids": []}]},
+            {"label": "Tools", "items": [{"text": "Docker", "fact_ids": [1]}, {"text": "ThreadSanitizer", "fact_ids": [2]},
+                                         {"text": "Kubernetes", "fact_ids": [3]}, {"text": "Git", "fact_ids": [4]}]},
+            {"label": "Other", "items": [{"text": "Perforce", "fact_ids": [5]}]}]}]}
+    changes = TX.drop_unbacked_skills(content, {"terms": {"kubernetes": "Kubernetes"}})
+    assert sorted(c["before"] for c in changes) == ["Perforce", "ThreadSanitizer"]
+    groups = content["sections"][1]["skills"]
+    assert [(g["label"], [i["text"] for i in g["items"]]) for g in groups] == [("Languages", ["Go"]), ("Tools", ["Docker", "Kubernetes", "Git"])]
