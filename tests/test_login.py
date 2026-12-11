@@ -91,3 +91,15 @@ def test_without_a_password_nothing_is_served_through_a_tunnel(tmp_path):
     for header in ("Cf-Ray", "X-Forwarded-For"):
         r = c.get("/", headers={header: "203.0.113.7"})
         assert r.status_code == 503 and b"Master resume" not in r.data
+
+
+def test_plain_http_is_sent_to_https_before_any_password_is_typed(tmp_path):
+    cfg = Config(data_dir=tmp_path / "data", env_file=str(tmp_path / "none.env"), password=SECRET)
+    c = create_app(cfg).test_client()
+    r = c.get("/login", base_url="http://resume.example.test")
+    assert r.status_code == 308 and r.headers["Location"] == "https://resume.example.test/login"
+    assert c.post("/login", base_url="http://resume.example.test", data={"password": SECRET}).status_code == 308
+    assert c.get("/healthz", base_url="http://resume.example.test").status_code == 200
+    proxied = c.get("/login", base_url="http://resume.example.test", headers={"X-Forwarded-Proto": "https"})
+    assert proxied.status_code == 200 and "max-age" in proxied.headers["Strict-Transport-Security"]
+    assert c.get("/login", base_url="http://127.0.0.1:5055").status_code == 200  # this computer itself
