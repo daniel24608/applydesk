@@ -244,7 +244,7 @@ TRUTHFULNESS (hard rules: a program checks every bullet and flags violations to 
 17. Leadership verbs (led, managed, mentored, owned, spearheaded...) only when the sources say so. Keep team attribution when the sources describe team work.
 18. Organizations and dates never change. A job title changes only to one of its HEADING OPTIONS. If a different title would match this posting better and is defensible from the role's bullets (e.g. "Machine Learning Engineer Intern" -> "Software Engineer Intern" for a software engineering posting), put it in "title_suggestions"; the candidate decides, so don't apply it yourself.
 19. Projects: pick a HEADING/STACK OPTION, or write a clearer project title that keeps the project's own name (the part before " – ", if any) and uses only words its bullets and stack support.
-20. Skills: only items in the master's Skills section or project stacks. Keep the category labels, put the posting's skills first in each category, and drop items irrelevant to this role so it reads as a specialist, not a list of everything. Apart from languages and everyday tools, list a skill only when a bullet or project stack on the page shows it in use or the posting asks for it; an interviewer will ask about every one.
+20. Skills: only items in the master's Skills section or project stacks. Keep the category labels, put the posting's skills first in each category, and drop items irrelevant to this role so it reads as a specialist, not a list of everything. Apart from languages and everyday tools, list a skill only when a bullet or project stack on the page shows it in use or the posting asks for it; an interviewer will ask about every one. The posting asks for a skill when it names it or names the kind of thing it is: for "AI-assisted development tools" keep every AI coding tool the master lists (Claude Code, Cursor, Codex...), for "object-oriented design principles" keep Object-Oriented Design, for "cloud technologies" keep the master's cloud platform. A required or basic qualification answered only by a Skills item must still have that item on the page.
 21. Coursework: only courses in the master; the 4-6 most relevant, most relevant first (aim for one line).
 22. Follow the AUTHOR'S NOTES whenever they apply to this employer or role type. They are the candidate's own instructions.
 23. Never use these avoid-listed words: {avoid}
@@ -1344,6 +1344,32 @@ def readiness(content: dict, job: dict, parsed: dict, tex: dict | None) -> dict:
 BASELINE_TOOLS = {"git", "linux", "bash", "jira", "confluence"}
 
 
+# A posting often asks for a kind of tool without naming one. Each pattern is how postings word the ask;
+# the names are master Skills items that answer it, so they stay on the page with no bullet behind them.
+CATEGORY_ASKS = [
+    (re.compile(r"\bai[- ](assisted|powered|enabled|driven|based|native)\s+(software\s+)?(development|coding|programming|engineering)"
+                r"|\bai\s+(coding|development|programming|pair[- ]programming)\s+(tools?|assistants?|agents?)"
+                r"|\b(coding|code)\s+(assistants?|agents?)\b|\bagentic\s+(coding|development)", re.I),
+     {"claude code", "cursor", "codex", "github copilot", "copilot", "windsurf", "aider", "cline", "gemini cli", "amazon q",
+      "amazon q developer", "kiro"}),
+]
+
+
+def posting_asks_for(name: str, parsed: dict | None) -> bool:
+    """True when the posting's own qualification or responsibility lines name this skill word for word
+    ("object-oriented design principles" -> Object-Oriented Design) or ask for the kind of tool it is
+    ("AI-assisted development tools" -> Claude Code)."""
+    lines = [q.get("text") or "" if isinstance(q, dict) else str(q)
+             for k in ("essential", "preferred", "responsibilities") for q in (parsed or {}).get(k) or []]
+    text = "\n".join(lines)
+    if not text.strip():
+        return False
+    n = norm(name)
+    if len(n.strip()) > 3 and n in norm(text):
+        return True
+    return any(name.casefold().strip() in names and pat.search(text) for pat, names in CATEGORY_ASKS)
+
+
 def unbacked_skills(content: dict, parsed: dict | None = None) -> list[str]:
     """Skills listed on the page that no shown entry (title, stack or bullet) uses and the posting doesn't
     ask for. An interviewer can ask about any of them, so each should have something behind it."""
@@ -1366,6 +1392,8 @@ def unbacked_skills(content: dict, parsed: dict | None = None) -> list[str]:
                 name = item["text"] if isinstance(item, dict) else str(item)
                 terms = set(find_terms(name, strict=False))
                 if terms & (used | asked | BASELINE_TOOLS) or name.casefold() in low or name.casefold() in BASELINE_TOOLS:
+                    continue
+                if posting_asks_for(name, parsed):
                     continue
                 out.append(name)
     return out
