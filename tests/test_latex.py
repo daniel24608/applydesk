@@ -834,3 +834,4 @@ def test_project_links_reach_the_tailored_pdf(cfg):
     retitled = dict(proj, title="Queue Simulator – Concurrent Job Scheduler")
     assert r"\href{https://example.github.io/queue-sim/}" in TR._entry_tex(retitled)
     assert "GitHub" in TX.RULES and "one craft" in TX.RULES
+    assert "lead each role or project with its strongest accomplishment" in TX.RULES  # per entry, not craft-first
