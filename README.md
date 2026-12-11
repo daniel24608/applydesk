@@ -216,6 +216,26 @@ A keyword with no confirmed evidence is **never added**. It stays as a remaining
 
 ---
 
+## Hosting (one person, from any device)
+
+ApplyDesk is built to run on your own computer with no login. To open it from other devices you can host it, with one password in front of every page.
+
+**What the hosted copy needs**
+- `APPLYDESK_PASSWORD`: the server entry point (`applydesk.wsgi`) refuses to start without it. Five wrong tries lock the login for five minutes.
+- A **persistent disk mounted at `/data`**. The database, your master resume and generated PDFs live there. Without one, every deploy erases them.
+- `ANTHROPIC_API_KEY` for **Tailor with API key**. "Tailor with Claude Code" uses the Claude login on your own computer and is not available on a server; copy-paste still works.
+- HTTPS, which Render and Railway provide. The login cookie is only sent over HTTPS.
+
+The `Dockerfile` installs Python, pdflatex with the packages Jake's template uses, and gunicorn.
+
+**Render**: New → Blueprint → choose this repository. `render.yaml` sets up the service, a 1 GB disk at `/data` and the health check, and asks for the two secret values.
+
+**Railway**: New project → Deploy from GitHub repo (it builds the `Dockerfile`), add a volume mounted at `/data`, and set the same two variables.
+
+A new hosted copy starts empty: log in and upload your master resume on the Master resume page. Your applications on your own computer stay there.
+
+**Not built for several people.** There are no accounts: everyone who has the password sees the same resume and applications.
+
 ## Privacy and security
 - Data stays in `./data` (or `APPLYDESK_DATA_DIR`). The server binds to `127.0.0.1` only.
 - Credentials come from environment variables or `.env`. They're never stored in the database. `.env`, `data/` and `demo-data/` are in `.gitignore`.

@@ -1,0 +1,16 @@
+# Render blueprint: New > Blueprint > pick this repository. Render asks for the two secret values below.
+services:
+  - type: web
+    name: applydesk
+    runtime: docker
+    plan: starter          # the free plan has no persistent disk, so it would lose your data
+    healthCheckPath: /healthz
+    disk:
+      name: applydesk-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: APPLYDESK_PASSWORD   # the password you will type to open the site
+        sync: false
+      - key: ANTHROPIC_API_KEY    # for "Tailor with API key"; Claude Code on your Mac is not available on a server
+        sync: false

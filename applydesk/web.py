@@ -213,7 +213,12 @@ def profile_resume_original():
     m = P.current_master(db())
     if not m:
         abort(404)
-    return send_file(m["file_path"], as_attachment=True, download_name=m["filename"])
+    path = Path(m["file_path"])
+    if not path.exists():  # a database copied from another computer keeps that computer's folder; the file moved with it
+        path = cfg().files_dir / "master" / path.name
+    if not path.exists():
+        abort(404)
+    return send_file(path, as_attachment=True, download_name=m["filename"])
 
 
 @bp.post("/profile/restore/<int:mid>")
