@@ -234,6 +234,8 @@ The `Dockerfile` installs Python, pdflatex with the packages Jake's template use
 
 A new hosted copy starts empty: log in and upload your master resume on the Master resume page. Your applications on your own computer stay there.
 
+**Free alternative: your own computer behind a Cloudflare Tunnel.** ApplyDesk keeps running on your machine, so your data stays there and "Tailor with Claude Code" keeps using your Claude login. Put a domain on Cloudflare (free plan), then `cloudflared tunnel login`, `cloudflared tunnel create applydesk`, point the tunnel's ingress at `http://127.0.0.1:5055` in `~/.cloudflared/config.yml`, and `cloudflared tunnel route dns applydesk your.domain`. Set `APPLYDESK_PASSWORD` in `.env` and start both with `sh scripts/site.sh` (Ctrl-C stops both). The site is up only while that computer is awake. Without a password, ApplyDesk answers 503 to anything that arrives through a tunnel or proxy.
+
 **Not built for several people.** There are no accounts: everyone who has the password sees the same resume and applications.
 
 ## Privacy and security

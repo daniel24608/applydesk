@@ -83,3 +83,11 @@ def test_hosted_entry_point_refuses_to_start_without_a_password(tmp_path, monkey
     sys.modules.pop("applydesk.wsgi", None)
     assert importlib.import_module("applydesk.wsgi").app.test_client().get("/").status_code == 302
     sys.modules.pop("applydesk.wsgi", None)
+
+
+def test_without_a_password_nothing_is_served_through_a_tunnel(tmp_path):
+    c = client(tmp_path, password=None)
+    assert c.get("/").status_code == 200
+    for header in ("Cf-Ray", "X-Forwarded-For"):
+        r = c.get("/", headers={header: "203.0.113.7"})
+        assert r.status_code == 503 and b"Master resume" not in r.data
