@@ -164,11 +164,12 @@ def test_bullet_rules_flag_weak_and_long():
 # End to end: import, tailor, fit one page, preview
 # ---------------------------------------------------------------------------
 
-def start(cfg):
+def start(cfg, tex_source=None):
+    import io
     from applydesk import create_app
     app = create_app(cfg)
     c = app.test_client()
-    with open(TEX, "rb") as f:
+    with (io.BytesIO(tex_source.encode()) if tex_source else open(TEX, "rb")) as f:
         r = c.post("/profile/resume", data={"resume": (f, "master.tex")}, content_type="multipart/form-data", follow_redirects=True)
     assert "Imported your LaTeX master" in r.data.decode()
     r = c.post("/jobs/paste", data={"description": JOB, "url": "https://careers.example.com/northwind/backend"})
@@ -796,3 +797,40 @@ def test_skills_the_posting_asks_for_by_kind_or_phrase_are_kept():
     assert sorted(c["before"] for c in TX.drop_unbacked_skills(page(), silent)) == [
         "Causal Inference", "Claude Code", "Codex", "Cursor", "Object-Oriented Design"]
     assert "AI-assisted development tools" in TX.RULES
+
+
+LINKED = TEX.read_text().replace(
+    r"{\textbf{Queue Simulator} $|$ \emph{C++17, Multithreading, GoogleTest}}{}",
+    r"{\textbf{Queue Simulator} $|$ \emph{C++17, Multithreading, GoogleTest}}"
+    r"{\href{https://github.com/example/queue-sim}{\underline{GitHub}} $|$ \href{https://example.github.io/queue-sim/}{\underline{Demo}}}")
+
+
+def test_project_links_are_links_not_dates():
+    assert LINKED != TEX.read_text()
+    e = next(e for s in TR.parse_tex(LINKED)["sections"] for e in s.get("entries", []) or [] if e["title"] == "Queue Simulator")
+    assert e["links"] == [{"url": "https://github.com/example/queue-sim", "label": "GitHub"},
+                          {"url": "https://example.github.io/queue-sim/", "label": "Demo"}]
+    assert e["dates"] == "" and e["end_date"] == "" and e["stack"] == "C++17, Multithreading, GoogleTest"
+    plain = next(e for s in model()["sections"] for e in s.get("entries", []) or [] if e["title"] == "Queue Simulator")
+    assert "links" not in plain
+
+
+@needs_latex
+def test_project_links_reach_the_tailored_pdf(cfg):
+    """Repo and demo links in the master's project heading stay clickable in the tailored PDF, even when the
+    heading is rewritten, and don't break the reading-order check."""
+    app, c, aid = start(cfg, LINKED)
+    with app.app_context():
+        content = current_version(app.get_db(), aid)["content"]
+    proj = next(e for s in content["sections"] for e in s.get("entries", []) or [] if e["tex"]["name"] == "Queue Simulator")
+    assert proj["include"] and [l["label"] for l in proj["tex"]["links"]] == ["GitHub", "Demo"]
+    assert "All lines extracted in reading order." in c.get(f"/applications/{aid}").data.decode()
+    assert r"\href{https://github.com/example/queue-sim}" in c.get(f"/applications/{aid}/resume.tex").data.decode()
+    import io
+    from pypdf import PdfReader
+    page = PdfReader(io.BytesIO(c.get(f"/applications/{aid}/resume.pdf").data)).pages[0]
+    uris = {a.get_object().get("/A", {}).get("/URI") for a in page.get("/Annots") or []}
+    assert {"https://github.com/example/queue-sim", "https://example.github.io/queue-sim/"} <= uris
+    retitled = dict(proj, title="Queue Simulator – Concurrent Job Scheduler")
+    assert r"\href{https://example.github.io/queue-sim/}" in TR._entry_tex(retitled)
+    assert "GitHub" in TX.RULES and "one craft" in TX.RULES

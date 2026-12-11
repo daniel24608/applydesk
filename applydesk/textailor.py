@@ -214,6 +214,7 @@ RULES = """You are a senior technical recruiter and resume writer. Tailor the ca
 The resume must survive three readers: (1) the ATS parser and its keyword ranking, (2) a recruiter's 7-second skim of the bold titles, technologies and numbers, (3) an engineer who will ask the candidate to defend every noun, number and acronym on it.
 
 SELECTION (halo effect: the strongest, most relevant evidence goes where it's seen first)
+0. Before choosing anything, find the candidate's one craft for this role: the thing they demonstrably do better than a typical applicant, shown in at least two different entries of the master (for example: catching a model's wrong output and building the check that stops it; diagnosing a failure to its root cause; taking a tool from requirements to people using it). Pick the craft that this posting's work needs most. Then make the page argue for it: the first bullet of every entry that has evidence of the craft is that evidence, with its bold phrase on the finding or decision; entries with no evidence of it and little relevance to the posting get one bullet or are left out. Never name the craft in a headline, summary or label, and never bend a bullet's facts to fit it: the reader should see the same strength two or three times and draw the conclusion alone. State the craft and the bullets that carry it in "angle".
 1. Choose entries and bullets that prove the posting's required qualifications first, then preferred ones. Drop entries that don't help this job. A typical page: Education, relevant work/research experience (2-3 bullets each, up to 4 for the single most relevant role), the 2-4 most relevant projects, Skills.
 1a. Depth beats breadth. The one or two entries that best prove this job get 3 bullets each (what was built, the hardest problem or decision, the result) before a weaker project gets a second bullet or a marginal project gets onto the page. A third bullet that shows judgment on the strongest project is worth more than a fourth project with one generic bullet.
 2. Keep work and research experience in the master's order. Order projects by relevance, most relevant first. Prefer independent, deployed or research projects over routine course assignments. Within an entry, put the bullet most relevant to this posting first. The program keeps your order and your ranks, so they decide what a recruiter sees first and what survives the page fit.
@@ -243,7 +244,7 @@ TRUTHFULNESS (hard rules: a program checks every bullet and flags violations to 
 16. Never use anything under DO NOT USE. Never combine numbers the notes say were measured under different conditions.
 17. Leadership verbs (led, managed, mentored, owned, spearheaded...) only when the sources say so. Keep team attribution when the sources describe team work.
 18. Organizations and dates never change. A job title changes only to one of its HEADING OPTIONS. If a different title would match this posting better and is defensible from the role's bullets (e.g. "Machine Learning Engineer Intern" -> "Software Engineer Intern" for a software engineering posting), put it in "title_suggestions"; the candidate decides, so don't apply it yourself.
-19. Projects: pick a HEADING/STACK OPTION, or write a clearer project title that keeps the project's own name (the part before " – ", if any) and uses only words its bullets and stack support.
+19. Projects: a project marked "links: GitHub, Demo" prints those links at the right of its heading, where anyone can check the claim, so between two projects of similar relevance prefer the one with links, and keep its title and stack short enough to leave room for them (the title plus stack should stay under about 85 characters). You cannot add, change or remove links. Pick a HEADING/STACK OPTION, or write a clearer project title that keeps the project's own name (the part before " – ", if any) and uses only words its bullets and stack support.
 20. Skills: only items in the master's Skills section or project stacks. Keep the category labels, put the posting's skills first in each category, and drop items irrelevant to this role so it reads as a specialist, not a list of everything. Apart from languages and everyday tools, list a skill only when a bullet or project stack on the page shows it in use or the posting asks for it; an interviewer will ask about every one. The posting asks for a skill when it names it or names the kind of thing it is: for "AI-assisted development tools" keep every AI coding tool the master lists (Claude Code, Cursor, Codex...), for "object-oriented design principles" keep Object-Oriented Design, for "cloud technologies" keep the master's cloud platform. A required or basic qualification answered only by a Skills item must still have that item on the page.
 21. Coursework: only courses in the master; the 4-6 most relevant, most relevant first (aim for one line).
 22. Follow the AUTHOR'S NOTES whenever they apply to this employer or role type. They are the candidate's own instructions.
@@ -394,7 +395,8 @@ def master_listing(tex: dict) -> str:
             for e in s["entries"]:
                 if e["macro"] == "resumeProjectHeading":
                     out.append(f"  ENTRY {e['id']} (project): {e['title']} | stack: {e.get('stack') or '-'}"
-                               + (f" | {e['end_date']}" if e.get("end_date") else ""))
+                               + (f" | {e['end_date']}" if e.get("end_date") else "")
+                               + (" | links: " + ", ".join(l["label"] for l in e["links"]) if e.get("links") else ""))
                 else:
                     dates = " – ".join(x for x in (e.get("start_date"), e.get("end_date")) if x)
                     out.append(f"  ENTRY {e['id']}: {e['title']} | {e['org']} | {e.get('location') or ''} | {dates}")
@@ -854,7 +856,8 @@ def plan_to_content(tex: dict, plan: dict, contact: dict, avoid: list[str], mast
                          "start_date": e.get("start_date") or "", "end_date": e.get("end_date") or "",
                          "include": pe is not None or s["kind"] == "education",
                          "tex": {"id": e["id"], "macro": e["macro"], "args": e["args"], "name": e.get("name") or e["title"],
-                                 "stack": stack, "orig_stack": e.get("stack") or "", "orig_title": e["title"]},
+                                 "stack": stack, "orig_stack": e.get("stack") or "", "orig_title": e["title"],
+                                 "links": e.get("links") or []},
                          "bullets": [], "order": chosen.get(e["id"], (10_000 + len(ents),))[0]}
                 if heading:
                     changes.append({"type": "heading_variant", "where": _entry_label(e),

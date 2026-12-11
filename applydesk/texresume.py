@@ -304,8 +304,46 @@ def _looks_like_date(text: str) -> bool:
     return bool(extract_date_range(t)[2]) or bool(re.fullmatch(r"(?i)(in progress|present|ongoing|current)", t))
 
 
+def _split_links(arg: str) -> tuple[str, list[dict]]:
+    """Take \\href{url}{label} links out of a heading argument. Returns the LaTeX left over and the links.
+    A project heading's right-hand slot can hold "GitHub | Demo" links; they are not a date."""
+    links, out, i = [], [], 0
+    src = strip_comments(arg)
+    while True:
+        m = re.search(r"\\href\s*\{", src[i:])
+        if not m:
+            out.append(src[i:])
+            break
+        out.append(src[i:i + m.start()])
+        try:
+            url, j = read_group(src, i + m.end() - 1)
+            label, j = read_group(src, skip_space(src, j))
+        except Exception:
+            out.append(src[i + m.start():])
+            break
+        if re.match(r"https?://", url.strip()):
+            links.append({"url": url.strip(), "label": tex_to_plain(label)[0].strip()})
+        else:
+            out.append(src[i + m.start():j])
+        i = j
+    rest = "".join(out)
+    if links:  # separators between links ("$|$", "·", ",") are not content
+        rest = re.sub(r"\$\s*\|\s*\$|\\textbar\b(\{\})?|\\cdot\b|[|,·;]", " ", rest)
+    return rest, links
+
+
+def link_labels(e: dict) -> str:
+    """The link text a project heading shows on its right, e.g. "GitHub | Demo"."""
+    return " | ".join(l["label"] for l in ((e.get("tex") or e).get("links") or []) if l.get("label"))
+
+
 def _entry_fields(macro: str, args: list[str]) -> dict:
-    plain = [tex_to_plain(a)[0] for a in args]
+    links: list[dict] = []
+    if macro == "resumeProjectHeading" and len(args) > 1:
+        rest, links = _split_links(args[1])
+        plain = [tex_to_plain(args[0])[0], tex_to_plain(rest)[0].strip()]
+    else:
+        plain = [tex_to_plain(a)[0] for a in args]
     f = {"title": "", "org": "", "location": "", "dates": "", "name": "", "stack": "", "start_date": "", "end_date": ""}
     if macro == "resumeSubheading":
         a1, a2, a3, a4 = plain
@@ -332,6 +370,8 @@ def _entry_fields(macro: str, args: list[str]) -> dict:
     if not s and not e and f["dates"]:
         e = f["dates"]
     f["start_date"], f["end_date"] = s, e
+    if links:
+        f["links"] = links
     return f
 
 
@@ -864,7 +904,9 @@ def fallback_pdf(content: dict, path: Path) -> Path:
                 head_txt = f"<font name='{B}'>{escape(e.get('title') or '')}</font>"
                 if t.get("stack"):
                     head_txt += f" | <font name='{I}'>{escape(t['stack'])}</font>"
-                items.append(row(head_txt, escape(dates), ParagraphStyle("p", parent=body, fontSize=10), right))
+                side = " | ".join(f'<link href="{escape(l["url"], {'"': "&quot;"})}"><u>{escape(l["label"])}</u></link>'
+                                  for l in t.get("links") or [] if l.get("label")) or escape(dates)
+                items.append(row(head_txt, side, ParagraphStyle("p", parent=body, fontSize=10), right))
             else:
                 items.append(row(escape(e.get("org") or ""), escape(dates), left_b, right))
                 items.append(row(escape(e.get("title") or ""), escape(e.get("location") or ""), left_i, right_i))
