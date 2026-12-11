@@ -486,6 +486,8 @@ def save_profile(db: DB, **f) -> None:
     db.run("UPDATE profile SET full_name=?, email=?, phone=?, location=?, links=?, updated_at=? WHERE id = 1",
            clean(f.get("full_name", "")), clean(f.get("email", "")), clean(f.get("phone", "")),
            clean(f.get("location", "")), (f.get("links") or "").strip(), now())
+    if "bank_hidden_links" in f:
+        db.run("UPDATE profile SET bank_hidden_links = ? WHERE id = 1", (f.get("bank_hidden_links") or "").strip())
 
 
 def _lines(v) -> list[str]:

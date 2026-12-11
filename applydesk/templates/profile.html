@@ -46,6 +46,9 @@
         <div><label>Location</label><input type="text" name="location" value="{{ prof.location or '' }}"></div>
       </div>
       <label>Links (one per line)</label><textarea name="links">{{ prof.links or '' }}</textarea>
+      <label>Leave these links off bank and finance applications (one per line)</label>
+      <textarea name="bank_hidden_links" rows="2" placeholder="e.g. yourportfolio.example">{{ prof.bank_hidden_links or '' }}</textarea>
+      <p class="small muted">Applies to jobs at banks and finance firms, or postings that are clearly about banking. Each application can override this on its resume card.</p>
       <div class="row end"><button>Save contact</button></div>
     </form>
   </div>
