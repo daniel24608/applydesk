@@ -39,7 +39,9 @@ LEADERSHIP_WORDS = {
     "owned": ("own",), "chaired": ("chair",), "coordinated": ("coordinat",), "trained": ("train",),
 }
 # Wording that credits work to a group (not a team merely named as the audience, e.g. "for the leadership team").
-TEAM_CUES = re.compile(r"\b(we|our|us|teammates?|alongside|collaborat\w*|partnered|co-\w+|jointly|as part of|"
+# "alongside" is a team cue only next to people ("alongside two engineers"), not things ("alongside manual entry").
+_PEOPLE = r"(?:team|group|peers?|engineers?|analysts?|students?|colleagues?|researchers?|developers?|interns?|staff|members?)"
+TEAM_CUES = re.compile(r"\b(we|our|us|teammates?|alongside (?:an? |the |my |our |\w+ )?(?:[\w-]+ ){0,2}" + _PEOPLE + r"|collaborat\w*|partnered|co-\w+|jointly|as part of|"
                        r"\d+-person|with (?:an? |the |my |our )?(?:[\w-]+ ){0,2}(?:team|group|peers?|engineers|analysts|students))\b", re.I)
 
 

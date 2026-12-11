@@ -188,7 +188,7 @@ def tex_to_plain(tex: str) -> tuple[str, list[str]]:
 
 
 _ESC = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
-        "~": r"$\sim$", "^": r"\^{}", "–": "--", "—": "---", "|": r"$|$", "<": r"$<$", ">": r"$>$", "×": r"$\times$",
+        "~": r"\textasciitilde{}", "^": r"\^{}", "–": "--", "—": "---", "|": r"$|$", "<": r"$<$", ">": r"$>$", "×": r"$\times$",
         "→": r"$\rightarrow$", "≈": r"$\approx$", "≥": r"$\geq$", "≤": r"$\leq$", "±": r"$\pm$", "\u00a0": "~",
         "‘": "`", "’": "'"}
 
@@ -639,7 +639,8 @@ def _attach_comments(e: dict) -> None:
 
 def _bullet_tex(b: dict) -> str:
     if b.get("latex") and not b.get("edited") and b.get("text") == b.get("orig_text"):
-        return b["latex"]
+        # "$\sim$70%" in a master prints U+223C, which some resume parsers garble; print a plain tilde
+        return re.sub(r"\$\s*\\sim\s*\$(?=\s*\\?[\d(\\])", r"\\textasciitilde{}", b["latex"])
     return plain_to_tex(b["text"], b.get("bold"))
 
 

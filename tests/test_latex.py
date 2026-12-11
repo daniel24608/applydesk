@@ -79,7 +79,7 @@ def test_plain_and_latex_round_trip():
     text, bold = TR.tex_to_plain(r"Cut time by \textbf{$\sim$70\%} on \textbf{300+ docs/day} (A \& B) -- vs.\ ``old''")
     assert text == 'Cut time by ~70% on 300+ docs/day (A & B) – vs. "old"' and bold == ["~70%", "300+ docs/day"]
     tex = TR.plain_to_tex(text, bold)
-    assert r"\textbf{$\sim$70\%}" in tex and r"\textbf{300+ docs/day}" in tex and r"A \& B" in tex and "``old''" in tex
+    assert r"\textbf{\textasciitilde{}70\%}" in tex and r"\textbf{300+ docs/day}" in tex and r"A \& B" in tex and "``old''" in tex
     assert TR.tex_to_plain(tex) == (text, bold)
     assert TR.plain_to_tex("50% of #1 users_x $5 {a}") == r"50\% of \#1 users\_x \$5 \{a\}"
 
@@ -835,3 +835,24 @@ def test_project_links_reach_the_tailored_pdf(cfg):
     assert r"\href{https://example.github.io/queue-sim/}" in TR._entry_tex(retitled)
     assert "GitHub" in TX.RULES and "one craft" in TX.RULES
     assert "lead each role or project with its strongest accomplishment" in TX.RULES  # per entry, not craft-first
+
+
+def test_false_alarms_no_longer_push_real_evidence_off_the_page():
+    """Two fact-check flags that sent a tests-and-CI/CD bullet to the bottom of the ranking, where the page fit cut it."""
+    src = ["Wrote automated regression tests that ran in GitHub Actions on every push, with a passing run triggering "
+           "deployment to EC2. Released to staff only after a parallel run alongside manual entry."]
+    rewrite = "Set up CI/CD in which regression tests ran in GitHub Actions on every push and gated deployment to EC2"
+    assert TX.grounding(rewrite, src, "", [], frozenset({"ci/cd"})) == []  # "alongside manual entry" is not a team
+    teamed = ["Built the service alongside two engineers on the platform team."]
+    assert "drops the team attribution in the sources" in TX.grounding("Built the service", teamed, "", [])
+    ops = ["Tracked processing time and time saved, logging hallucinated extractions."]
+    assert TX.grounding("Monitored operations by tracking processing time and time saved", ops, "", []) == []
+    assert "takes its full 4 bullets" in TX.RULES and 'Write "about 70%"' in TX.RULES
+
+
+def test_tilde_prints_as_a_plain_tilde():
+    master = {"latex": r"Cut entry time by \textbf{$\sim$70\%} across \textbf{$\sim$300 documents/week}",
+              "text": "Cut entry time by ~70% across ~300 documents/week", "orig_text": "Cut entry time by ~70% across ~300 documents/week"}
+    out = TR._bullet_tex(master)
+    assert r"$\sim$" not in out and out.count(r"\textasciitilde{}") == 2
+    assert r"$\sim$" not in TR._bullet_tex({"text": "Cut entry time by ~70%", "bold": []})
