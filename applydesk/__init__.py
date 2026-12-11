@@ -5,7 +5,10 @@ import logging
 import secrets
 import traceback
 
-from flask import Flask, abort, g, request, session
+import time
+from datetime import timedelta
+
+from flask import Flask, abort, g, redirect, render_template, request, session, url_for
 
 from .config import Config
 from .db import DB
@@ -46,6 +49,66 @@ def configure_logging() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
+OPEN_ENDPOINTS = {"login", "healthz", "static"}
+MAX_FAILED_LOGINS = 5
+LOCKOUT_SECONDS = 300
+
+
+def _require_login(app: Flask, cfg: Config) -> None:
+    """One shared password in front of every page, for a copy of ApplyDesk reachable from the internet.
+    Off when APPLYDESK_PASSWORD is unset (the local default)."""
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # hosts terminate HTTPS in front of the app
+    app.config["SESSION_COOKIE_SECURE"] = cfg.cookie_secure
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+    failures = {"count": 0, "locked_until": 0.0}
+
+    @app.before_request
+    def _auth():
+        if request.endpoint in OPEN_ENDPOINTS or session.get("auth") is True:
+            return None
+        if request.method == "GET":
+            return redirect(url_for("login", next=request.path))
+        abort(401, "Log in first.")
+
+    def _safe_next(target: str | None) -> str:
+        # only a path on this site: never an address someone else could plant in a link
+        if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
+            return target
+        return url_for("main.dashboard")
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        error, status = "", 200
+        if request.method == "POST":
+            now = time.monotonic()
+            if now < failures["locked_until"]:
+                error, status = "Too many wrong passwords. Wait a few minutes and try again.", 429
+            elif secrets.compare_digest((request.form.get("password") or "").encode(), cfg.password.encode()):
+                failures.update(count=0, locked_until=0.0)
+                session.clear()
+                session["auth"] = True
+                session.permanent = True
+                return redirect(_safe_next(request.form.get("next")), code=303)
+            else:
+                failures["count"] += 1
+                if failures["count"] >= MAX_FAILED_LOGINS:
+                    failures.update(count=0, locked_until=now + LOCKOUT_SECONDS)
+                logging.getLogger("applydesk").warning("failed login attempt")
+                error, status = "Wrong password.", 401
+        return render_template("login.html", error=error, next=_safe_next(request.values.get("next"))), status
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"), code=303)
+
+    @app.get("/healthz")
+    def healthz():
+        return "ok", 200, {"Content-Type": "text/plain"}
+
+
 def create_app(config: Config | None = None) -> Flask:
     cfg = config or Config()
     cfg.ensure_dirs()
@@ -82,6 +145,10 @@ def create_app(config: Config | None = None) -> Flask:
         return session["_csrf"]
 
     app.jinja_env.globals["csrf_token"] = csrf_token
+    app.jinja_env.globals["login_enabled"] = bool(cfg.password)
+
+    if cfg.password:
+        _require_login(app, cfg)
 
     @app.before_request
     def _csrf():

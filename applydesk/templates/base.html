@@ -22,6 +22,8 @@
     <a href="{{ url_for('main.applications') }}" class="{{ 'active' if ep.startswith('main.app') }}">Applications</a>
     <a href="{{ url_for('main.settings') }}" class="{{ 'active' if ep == 'main.settings' }}">Settings</a>
     {% endif %}
+    {% if login_enabled %}<form method="post" action="{{ url_for('logout') }}" style="display:inline">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="secondary" style="padding:2px 10px">Log out</button></form>{% endif %}
   </nav>
 </header>
 <main>

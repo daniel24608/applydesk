@@ -1,0 +1,17 @@
+# Never bake personal data or secrets into the image
+data/
+demo-data/
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+.secret_key
+.git/
+.pytest_cache/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+tests/
