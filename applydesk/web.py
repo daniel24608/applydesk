@@ -87,7 +87,8 @@ def tailoring(aid):
     except (TX.TailorTexError, AI.RewriteError) as exc:
         prompt = ""
         flash(str(exc), "warn")
-    return render_template("tailoring.html", aid=aid, job=job, prompt=prompt, tex=tex, master=master)
+    return render_template("tailoring.html", aid=aid, job=job, prompt=prompt, tex=tex, master=master,
+                           claude_code=AI.claude_code_status(cfg()), llm_on=bool(cfg().anthropic_api_key))
 
 
 @bp.get("/workspace")
@@ -680,7 +681,7 @@ def app_tailor(aid):
             if res["rejected"]:
                 msg += f" {res['rejected']} other suggestion(s) couldn't be used (see below)."
             flash(msg, "ok")
-            if action == "paste":
+            if action == "paste" or request.form.get("workflow") == "tailoring":
                 return finish_resume(aid, res["version_id"])
         elif action in ("polish_claude", "polish_paste"):
             vid = (TX.repolish_version(d, cfg(), aid, ask=TX.claude_code_asker(cfg())) if action == "polish_claude"
@@ -806,8 +807,11 @@ def app_ai(aid):
     d = db()
     action = request.form.get("action", "")
     try:
-        if action == "paste_final":
-            res = AI.ingest_reply(d, aid, request.form.get("reply", ""), "paste", require_sourced_numbers=True)
+        if action in ("paste_final", "claude_final"):
+            # claude_final: Claude Code writes the reply itself, then the same checked build as a pasted reply.
+            reply, source = ((AI.run_claude_code(cfg(), AI.build_prompt(d, aid)), "claude_code") if action == "claude_final"
+                             else (request.form.get("reply", ""), "paste"))
+            res = AI.ingest_reply(d, aid, reply, source, require_sourced_numbers=True)
             ids = [r["id"] for r in AI.pending(d, aid) if r["ok"] and not r["problems"]]
             vid = W.accept_ai_rewrites(d, aid, ids)
             if vid:
