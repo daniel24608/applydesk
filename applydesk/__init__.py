@@ -64,8 +64,14 @@ def _require_login(app: Flask, cfg: Config) -> None:
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
     failures = {"count": 0, "locked_until": 0.0}
 
+    local_names = ("127.0.0.1", "localhost", "[::1]")
+
     @app.before_request
     def _auth():
+        # The password must never travel over plain http: anything that is not this computer goes to https first.
+        if (cfg.cookie_secure and not request.is_secure and request.endpoint != "healthz"
+                and request.host.rsplit(":", 1)[0] not in local_names):
+            return redirect(request.url.replace("http://", "https://", 1), code=308)
         if request.endpoint in OPEN_ENDPOINTS or session.get("auth") is True:
             return None
         if request.method == "GET":
@@ -103,6 +109,12 @@ def _require_login(app: Flask, cfg: Config) -> None:
     def logout():
         session.clear()
         return redirect(url_for("login"), code=303)
+
+    @app.after_request
+    def _https_only(resp):
+        if request.is_secure:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        return resp
 
     @app.get("/healthz")
     def healthz():
