@@ -773,3 +773,26 @@ def test_tagged_titles_known_acronyms_and_unbacked_skills_need_no_hand_editing()
     assert sorted(c["before"] for c in changes) == ["Perforce", "ThreadSanitizer"]
     groups = content["sections"][1]["skills"]
     assert [(g["label"], [i["text"] for i in g["items"]]) for g in groups] == [("Languages", ["Go"]), ("Tools", ["Docker", "Kubernetes", "Git"])]
+
+
+def test_skills_the_posting_asks_for_by_kind_or_phrase_are_kept():
+    """A posting that asks for "AI-assisted development tools" or "object-oriented design principles" keeps the
+    master's matching Skills items even though no bullet shows them."""
+    def page():
+        return {"contact": {}, "sections": [
+            {"heading": "Projects", "kind": "projects", "entries": [
+                {"title": "Order Book", "stack": "C++17", "include": True, "bullets": [{"text": "Deployed with Docker", "include": True}]}]},
+            {"heading": "Technical Skills", "kind": "skills", "skills": [
+                {"label": "Systems", "items": [{"text": "Object-Oriented Design", "fact_ids": []}, {"text": "Causal Inference", "fact_ids": []}]},
+                {"label": "Tools & AI Workflow", "items": [{"text": "Docker", "fact_ids": []}, {"text": "Claude Code", "fact_ids": []},
+                                                           {"text": "Cursor", "fact_ids": []}, {"text": "Codex", "fact_ids": []}]}]}]}
+    asks = {"terms": {}, "essential": [
+        {"text": "Experience with data structure implementation, basic algorithm development, and/or object-oriented design principles"},
+        {"text": "Experience using AI-assisted development tools in academic or professional settings"}]}
+    content = page()
+    assert [c["before"] for c in TX.drop_unbacked_skills(content, asks)] == ["Causal Inference"]
+    assert [i["text"] for i in content["sections"][1]["skills"][1]["items"]] == ["Docker", "Claude Code", "Cursor", "Codex"]
+    silent = {"terms": {}, "essential": [{"text": "Experience with Docker and curiosity about new tools"}]}
+    assert sorted(c["before"] for c in TX.drop_unbacked_skills(page(), silent)) == [
+        "Causal Inference", "Claude Code", "Codex", "Cursor", "Object-Oriented Design"]
+    assert "AI-assisted development tools" in TX.RULES
