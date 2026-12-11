@@ -1909,6 +1909,9 @@ def build_version(db: DB, cfg, app_id: int, plan: dict | None = None, origin: st
     changes = [c for c in changes if not (c["type"] == "trimmed" and c["before"] in shown)]
     content["meta"] = {"job_title": core_title(job["title"] or ""), "company": job["company"] or "",
                        "keywords": [i["text"] for s in content["sections"] for g in s.get("skills", []) or [] for i in g["items"]][:12]}
+    from .linkpolicy import on_new_version
+    content, link_changes = on_new_version(db, app_id, content)
+    changes += link_changes
     content, fit_changes = fit_tex(content, page_target(cfg))
     if polish_fn:
         content, more = polish(content, tex, avoid, polish_fn, page_target(cfg))

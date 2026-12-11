@@ -142,6 +142,9 @@ class DB:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN retired_by INTEGER")
             if "retired_from" not in cols:
                 self.conn.execute(f"ALTER TABLE {table} ADD COLUMN retired_from TEXT")
+        for table, col in (("profile", "bank_hidden_links TEXT"), ("applications", "portfolio_link TEXT")):
+            if col.split()[0] not in {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
         self.run("INSERT OR IGNORE INTO profile (id) VALUES (1)")
         self.run("INSERT OR IGNORE INTO preferences (id, remote_pref) VALUES (1, 'any')")
 

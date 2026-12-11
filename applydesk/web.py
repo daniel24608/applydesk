@@ -12,6 +12,7 @@ from . import ats as ATS
 from . import drafting as D
 from . import final_resume as F
 from . import jobs as J
+from . import linkpolicy as LP
 from . import llm as L
 from . import packet as K
 from . import profile as P
@@ -145,7 +146,8 @@ def profile():
 
 @bp.post("/profile/contact")
 def profile_contact():
-    P.save_profile(db(), **{k: request.form.get(k, "") for k in ("full_name", "email", "phone", "location", "links")})
+    P.save_profile(db(), **{k: request.form.get(k, "") for k in ("full_name", "email", "phone", "location", "links",
+                                                                 "bank_hidden_links")})
     flash("Contact details saved.", "ok")
     return redirect(url_for("main.profile"))
 
@@ -544,7 +546,7 @@ def _app_ctx(aid: int) -> dict:
         "events": d.all("SELECT * FROM events WHERE application_id = ? ORDER BY id DESC", aid),
         "messages": _messages(d, aid),
         "facts": fact_rows, "llm_on": bool(cfg().anthropic_api_key), "ai": _ai_ctx(d, aid), "statuses": W.TRACKING_STATUSES,
-        "tx": _tex_ctx(d, aid, ver, parsed, job),
+        "tx": _tex_ctx(d, aid, ver, parsed, job), "links": LP.decision(d, aid),
         "cl_numbers": D.cover_letter_numbers_check(d, D.current_cover_letter(d, aid)["text"]) if D.current_cover_letter(d, aid) else [],
     }
 
@@ -602,6 +604,16 @@ def app_resume(aid):
         before = d.val("SELECT MAX(id) FROM resume_versions WHERE application_id = ?", aid)
         vid = W.edit_resume(d, aid, request.form.to_dict())
         flash("Saved as a new version. Any prior approval was cleared." if vid != before else "No changes.", "ok")
+    return redirect(url_for("main.application", aid=aid) + "#resume")
+
+
+@bp.post("/applications/<int:aid>/portfolio-link")
+def app_portfolio_link(aid):
+    choice = request.form.get("choice", "auto")
+    if choice not in LP.CHOICES:
+        abort(400)
+    vid = LP.set_choice(db(), aid, choice)
+    flash("Saved as a new resume version. Any prior approval was cleared." if vid else "Saved.", "ok")
     return redirect(url_for("main.application", aid=aid) + "#resume")
 
 

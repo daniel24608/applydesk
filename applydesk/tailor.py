@@ -328,6 +328,9 @@ def tailor(db: DB, app_id: int, max_bullets: int = 6, origin: str = "generated",
             changes.append({"type": "section_empty", "before": sec["heading"], "after": "",
                             "reason": "Section left out because none of its items are confirmed yet."})
     content["excluded_unconfirmed"] = excluded_unconfirmed
+    from .linkpolicy import on_new_version
+    content, link_changes = on_new_version(db, app_id, content)
+    changes.extend(link_changes)
     if fit_pages:
         target, source = ((cfg.page_target, "page target") if cfg is not None and getattr(cfg, "page_target", None)
                           else master_page_target(master))

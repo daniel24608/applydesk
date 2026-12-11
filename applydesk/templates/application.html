@@ -143,6 +143,20 @@
         {% if not pf.ok %}Couldn't reach the target without cutting education or a job's only bullet.{% endif %}
         {% if pf.stale %}<strong>Edited since the last fit</strong> — use “Fit to page limit” to recheck.{% endif %}
       </div>{% endif %}
+      {% if links.links %}<div class="note info" id="portfolio-link">
+        <form method="post" action="{{ url_for('main.app_portfolio_link', aid=app.id) }}" class="row" style="margin:0">{{ csrf() }}
+          <span>{{ links.links|join(', ') }}:
+          {% if links.omit %}<strong>left off this resume</strong>
+            {% if links.choice == 'omit' %}(your choice){% else %}(looks like a bank or finance job: {{ links.reasons|join('; ') }}){% endif %}
+          {% else %}<strong>included</strong>
+            {% if links.choice == 'include' and links.auto_omit %}(your choice, although this looks like a bank or finance job){% elif links.choice == 'include' %}(your choice){% endif %}
+          {% endif %}</span>
+          <span class="spacer"></span>
+          {% if links.omit %}<button name="choice" value="include" class="secondary">Include it anyway</button>
+          {% else %}<button name="choice" value="omit" class="secondary">Leave it off</button>{% endif %}
+          {% if links.choice != 'auto' %}<button name="choice" value="auto" class="secondary">Use automatic choice</button>{% endif %}
+        </form>
+      </div>{% endif %}
       {% if claims and claims.issues %}{% for i in claims.issues %}<div class="note {{ 'flag' if i.severity == 'block' else 'warn' }}">⚠ {{ i.where }}: {{ i.message }}</div>{% endfor %}{% endif %}
       <form method="post" action="{{ url_for('main.app_resume', aid=app.id) }}" class="track-dirty">{{ csrf() }}
         {% for s in ver.content.sections %}{% set si = loop.index0 %}
