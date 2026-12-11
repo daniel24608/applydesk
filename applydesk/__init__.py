@@ -149,6 +149,13 @@ def create_app(config: Config | None = None) -> Flask:
 
     if cfg.password:
         _require_login(app, cfg)
+    else:
+        @app.before_request
+        def _local_only():
+            # No password means "my own computer only". A request that arrived through a tunnel or proxy came
+            # from somewhere else, so it gets nothing rather than the resume and applications.
+            if any(h in request.headers for h in ("Cf-Ray", "Cf-Connecting-Ip", "X-Forwarded-For", "Forwarded")):
+                abort(503, "ApplyDesk is not set up for outside access: set APPLYDESK_PASSWORD and restart it.")
 
     @app.before_request
     def _csrf():
