@@ -247,3 +247,34 @@ def test_pdf_libraries_never_log_document_text(cfg, tmp_path, caplog):
                        {"text": "Reconciled fictional ledger entries for the rowing club", "fact_ids": [], "include": True}]}]}]}
     extract_text(resume_pdf(content, tmp_path / "r.pdf"))
     assert "rowing club" not in caplog.text.lower()
+
+
+def test_tailoring_page_one_click_claude_code(cfg, monkeypatch):
+    """The simple Tailoring page runs Claude Code itself and lands on the checked, downloadable resume."""
+    from applydesk import create_app
+    from conftest import SAMPLE
+    c = create_app(cfg).test_client()
+    with open(SAMPLE / "fictional_resume.docx", "rb") as f:
+        c.post("/profile/resume", data={"resume": (f, "fictional_resume.docx")}, content_type="multipart/form-data")
+    c.post("/facts/confirm-all", data={})
+    r = c.post("/jobs/paste", data={"description": (SAMPLE / "fictional_job_senior_data_analyst.txt").read_text(),
+                                    "url": "https://careers.example.com/northwind/senior-data-analyst"})
+    jid = int(r.headers["Location"].rstrip("/").split("/")[-1])
+    aid = int(c.post(f"/jobs/{jid}/apply").headers["Location"].split("/")[-1].split("#")[0])
+
+    monkeypatch.setattr(AI.shutil, "which", lambda name: None)
+    page = c.get(f"/tailoring/{aid}").data.decode()
+    assert "Tailor with Claude Code</button>" in page and 'value="claude_final" disabled' in page and "not found on PATH" in page
+    back = c.post(f"/applications/{aid}/ai", data={"action": "claude_final", "workflow": "tailoring"})
+    assert back.headers["Location"].endswith(f"/tailoring/{aid}")  # the error is shown on the page they came from
+
+    monkeypatch.setattr(AI.shutil, "which", lambda name: "/usr/local/bin/claude")
+    assert 'value="claude_final" >' in c.get(f"/tailoring/{aid}").data.decode()
+    good = "Presented monthly category findings to store managers"
+    prompts = []
+    monkeypatch.setattr(AI, "run_claude_code", lambda cfg, prompt, runner=None: (
+        prompts.append(prompt), reply({"bullet_id": PRESENT, "text": good}))[1])
+    final = c.post(f"/applications/{aid}/ai", data={"action": "claude_final", "workflow": "tailoring"})
+    assert final.status_code == 303 and "/final-resume/" in final.headers["Location"]
+    assert f"[{PRESENT}]" in prompts[0]
+    assert good in c.get(f"/applications/{aid}").data.decode()  # Claude's wording is in the resume, no accept step

@@ -7,11 +7,29 @@
   <h1>{{ job.title }}</h1>
   <p class="muted">{{ job.company }}</p>
   {% if prompt %}
-    <div class="card">
-      <h2>Copy the prompt into Claude</h2>
+    <form class="card" method="post" action="{{ url_for('main.app_tailor' if tex else 'main.app_ai', aid=aid) }}">
+      {{ csrf() }}<input type="hidden" name="workflow" value="tailoring">
+      <h2>Let Claude tailor it</h2>
+      <div class="row">
+        <button class="big auto-tailor" name="action" value="{{ 'claude_code' if tex else 'claude_final' }}" {{ '' if claude_code.available else 'disabled' }}>Tailor with Claude Code</button>
+        {% if tex and llm_on %}<button class="secondary auto-tailor" name="action" value="api">Tailor with API key</button>{% endif %}
+      </div>
+      <p class="small muted">{% if claude_code.available %}Runs Claude Code on this computer with your login, then builds and downloads the resume. Takes 1–3 minutes.{% else %}{{ claude_code.detail }}{% endif %}</p>
+    </form>
+    <script>
+      document.querySelectorAll('.auto-tailor').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.textContent = 'Claude is tailoring your resume… (1–3 minutes)';
+          // Lock the buttons after the form has collected its data, so a second click can't start a second run.
+          setTimeout(function () { document.querySelectorAll('.auto-tailor').forEach(function (x) { x.disabled = true; }); }, 0);
+        });
+      });
+    </script>
+    <details class="card" {{ '' if claude_code.available or (tex and llm_on) else 'open' }}>
+      <summary>Or copy the prompt into Cowork / claude.ai</summary>
       <button type="button" class="copy secondary" data-target="claude-prompt">Copy prompt</button>
       <details><summary>View prompt</summary><pre id="claude-prompt" style="white-space:pre-wrap">{{ prompt }}</pre></details>
-    </div>
+    </details>
     <form class="card" method="post" action="{{ url_for('main.app_tailor' if tex else 'main.app_ai', aid=aid) }}">
       {{ csrf() }}<input type="hidden" name="workflow" value="tailoring">
       <label for="reply">Paste Claude’s complete reply</label>
