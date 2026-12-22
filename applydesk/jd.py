@@ -9,12 +9,14 @@ from .textutil import LEXICON, clean, content_tokens, find_terms, norm
 HEADING_CATS = [
     ("preferred", ["preferred", "nice to have", "nice-to-have", "bonus", "pluses", "a plus", "desired", "ideal candidate",
                    "would be great", "extra credit", "good to have", "additional qualifications", "preferred qualifications",
-                   "preferred skills", "it's a plus", "bonus points", "even better"]),
+                   "preferred skills", "it's a plus", "bonus points", "even better", "competitive edge",
+                   "set you apart", "stand out"]),
     ("essential", ["requirements", "required", "qualifications", "minimum qualifications", "basic qualifications",
                    "what you'll need", "what you will need", "what you bring", "who you are", "you have", "you will have",
                    "must have", "must-have", "skills and experience", "about you", "what we're looking for",
                    "what we are looking for", "required skills", "your background", "experience", "skills",
-                   "what you need", "you should have", "key qualifications", "competencies"]),
+                   "what you need", "you should have", "key qualifications", "competencies", "qualification",
+                   "what we look for", "looking for", "what it takes"]),
     ("responsibilities", ["responsibilities", "what you'll do", "what you will do", "the role", "duties", "day to day",
                           "day-to-day", "in this role", "your impact", "key responsibilities", "job duties",
                           "what you'll be doing", "the opportunity", "role overview", "your role", "about the role",
@@ -52,6 +54,8 @@ _BULLET = re.compile(r"^\s*([•●▪■◦‣∙·*►▸➢✓]|[-–—](?=\
 
 
 def _heading_cat(line: str) -> str | None:
+    if line.rstrip().endswith(":"):  # "Is this you? You should possess the following qualifications:"
+        line = re.split(r"(?<=[.!?])\s+", line.strip())[-1]
     t = norm(line.rstrip(":")).strip()
     if not t or len(t) > 60:
         return None
@@ -70,7 +74,7 @@ def _looks_like_heading(raw: str) -> bool:
     s = raw.strip()
     if not s or _BULLET.match(s):
         return False
-    return (s.endswith(":") and len(s) < 70) or (len(s) < 55 and not s.endswith(".") and len(s.split()) <= 8)
+    return (s.endswith(":") and len(s) < 120) or (len(s) < 55 and not s.endswith(".") and len(s.split()) <= 8)
 
 
 def _split_sentences(text: str) -> list[str]:
