@@ -4,6 +4,12 @@ Every change to ApplyDesk, newest first. Earlier history: `git log --first-paren
 
 ## 2026-12-21
 
+### Password and hosting removed
+- ApplyDesk is only ever used on its own computer, so the login, logout, lockout and HTTPS code are gone. So are `Dockerfile`, `.dockerignore`, `render.yaml`, `applydesk/wsgi.py` and `scripts/site.sh`.
+- In their place, ApplyDesk answers only browsers on the same computer. Requests for any other address, or passed on by a tunnel or proxy, get a 403, so an old tunnel can't expose the resume or applications.
+- `APPLYDESK_PASSWORD`, `APPLYDESK_HOST` and `APPLYDESK_INSECURE_COOKIE` no longer do anything.
+- Tests: `tests/test_local_only.py` replaces `tests/test_login.py`.
+
 ### Six tailoring fixes
 - **Fact check:** Claude Code and API runs now put your wording back when a bullet has a number, tool or product name its entry never shows, as pasted replies already did. The line-fitting pass can no longer add or hide a claim. Inflated adjectives still aren't caught.
 - **Skills:** a skill stays when a bullet shows it in other words (a lock-free ring buffer shows Lock-Free Concurrency) or the posting asks for it without the hyphen ("object oriented").

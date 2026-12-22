@@ -27,13 +27,7 @@ class Config:
         self.data_dir = Path(data_dir or env.get("APPLYDESK_DATA_DIR") or ROOT / "data").resolve()
         self.db_path = self.data_dir / "applydesk.db"
         self.files_dir = self.data_dir / "files"
-        self.host = env.get("APPLYDESK_HOST", "127.0.0.1")
         self.port = int(env.get("APPLYDESK_PORT", "5055"))
-        # Hosting ApplyDesk on the internet: one password protects every page. Unset = no login (your own computer).
-        self.password = env.get("APPLYDESK_PASSWORD", "") or None
-        # The login cookie is sent over HTTPS only. Set APPLYDESK_INSECURE_COOKIE=1 to try the login over plain http.
-        self.cookie_secure = env.get("APPLYDESK_INSECURE_COOKIE", "0") != "1"
-
         # ATS benchmark integration: a command that reads JSON on stdin and writes JSON on stdout.
         self.benchmark_cmd = env.get("APPLYDESK_BENCHMARK_CMD", "").strip() or None
         self.benchmark_name = env.get("APPLYDESK_BENCHMARK_NAME", "Configured benchmark")
@@ -69,10 +63,6 @@ class Config:
         self.testing = False
         for k, v in overrides.items():
             setattr(self, k, v)
-
-    @property
-    def is_local(self) -> bool:
-        return self.host in ("127.0.0.1", "localhost", "::1")
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

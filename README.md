@@ -218,30 +218,8 @@ A keyword with no confirmed evidence is **never added**. It stays as a remaining
 
 ---
 
-## Hosting (one person, from any device)
-
-ApplyDesk is built to run on your own computer with no login. To open it from other devices you can host it, with one password in front of every page.
-
-**What the hosted copy needs**
-- `APPLYDESK_PASSWORD`: the server entry point (`applydesk.wsgi`) refuses to start without it. Five wrong tries lock the login for five minutes.
-- A **persistent disk mounted at `/data`**. The database, your master resume and generated PDFs live there. Without one, every deploy erases them.
-- `ANTHROPIC_API_KEY` for **Tailor with API key**. "Tailor with Claude Code" uses the Claude login on your own computer and is not available on a server; copy-paste still works.
-- HTTPS, which Render and Railway provide. The login cookie is only sent over HTTPS.
-
-The `Dockerfile` installs Python, pdflatex with the packages Jake's template uses, and gunicorn.
-
-**Render**: New → Blueprint → choose this repository. `render.yaml` sets up the service, a 1 GB disk at `/data` and the health check, and asks for the two secret values.
-
-**Railway**: New project → Deploy from GitHub repo (it builds the `Dockerfile`), add a volume mounted at `/data`, and set the same two variables.
-
-A new hosted copy starts empty: log in and upload your master resume on the Master resume page. Your applications on your own computer stay there.
-
-**Free alternative: your own computer behind a Cloudflare Tunnel.** ApplyDesk keeps running on your machine, so your data stays there and "Tailor with Claude Code" keeps using your Claude login. Put a domain on Cloudflare (free plan), then `cloudflared tunnel login`, `cloudflared tunnel create applydesk`, point the tunnel's ingress at `http://127.0.0.1:5055` in `~/.cloudflared/config.yml`, and `cloudflared tunnel route dns applydesk your.domain`. Set `APPLYDESK_PASSWORD` in `.env` and start both with `sh scripts/site.sh` (Ctrl-C stops both). The site is up only while that computer is awake. Without a password, ApplyDesk answers 503 to anything that arrives through a tunnel or proxy.
-
-**Not built for several people.** There are no accounts: everyone who has the password sees the same resume and applications.
-
 ## Privacy and security
-- Data stays in `./data` (or `APPLYDESK_DATA_DIR`). The server binds to `127.0.0.1` only.
+- Data stays in `./data` (or `APPLYDESK_DATA_DIR`). The server binds to `127.0.0.1` only and has no login, so it refuses any request for another address or one passed on by a tunnel or proxy.
 - Credentials come from environment variables or `.env`. They're never stored in the database. `.env`, `data/` and `demo-data/` are in `.gitignore`.
 - Logs record IDs, event types and error locations only. A test checks that resume text, names and answers never reach the logs, and a logging filter strips query strings and truncates long messages.
 - POST forms are CSRF-protected, and the session cookie is `SameSite=Strict`.
