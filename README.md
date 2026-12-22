@@ -29,7 +29,7 @@ Then open **Profile** and confirm the parsed facts. Open **Jobs → Senior Data 
 **Run the verification suite:**
 
 ```bash
-python -m pytest -q          # 105 tests, all fictional data, no network (LaTeX tests skip without a TeX engine)
+python -m pytest -q          # all fictional data, no network (LaTeX tests skip without a TeX engine)
 ```
 
 Optional integrations are configured by copying `.env.example` to `.env`, which is git-ignored.
@@ -80,15 +80,17 @@ These entries and wordings are confirmed on import, because you wrote the file a
 - no filler or first person.
 
 It returns a plan with each bullet's sources and a page-wide rank. Code then checks every bullet against the master wording it cites. A bullet is refused and reverts to your wording if it:
-- adds a tool or skill that isn't in its sources (accurate mirroring is allowed: a FastAPI service is a REST API, a pipeline is a data pipeline);
+- adds a tool, product name or number that appears nowhere in that entry, counting its alternate wordings (accurate mirroring is allowed: a FastAPI service is a REST API, a pipeline is a data pipeline);
 - changes a figure your master states (70% → 85%), or uses a number from a RETIRED / don't-use comment;
 - claims leadership the sources don't state;
 - drops team attribution;
 - uses an avoid-listed word.
 
-**Build and download from a pasted reply.** Paste the complete reply from Claude and click **Build and download resume**. ApplyDesk restores source wording for flagged rewrites and figures absent from the cited material, then prioritizes examples of required skills while fitting the page. It checks the rendered attachment in the selected PDF or DOCX format and offers those same checked bytes for download. The result shows missing terms, qualifications to verify, and the result from a benchmark when one is configured. If the LaTeX output cannot be verified, ApplyDesk checks a plain-layout PDF instead. A local extraction check leaves employer ATS results unverified.
+This is the same for a pasted reply, Claude Code and the API. The line-fitting pass afterwards may only reword: a line that adds a claim is dropped. Inflated adjectives ("enterprise-scale") are not caught, so read the page before you send it.
 
-**Job titles.** Organizations and dates never change. A job title changes only to a heading variant your master lists. Claude may suggest a better-matching title (e.g. "Software Engineer Intern" for a SWE posting), and it's applied only if you click **Use this title**. The header stays exactly as your template has it: no headline or summary line is added under your name. The one exception: links you list under **Leave these links off bank and finance applications** in Profile are dropped from the header for jobs at banks and finance firms (or postings clearly about banking). The resume card says why, and **Include it anyway** puts the link back for that application. Skills and coursework can only be reordered or trimmed from the master. A project title can be reworded if it keeps the project's name.
+**Build and download from a pasted reply.** Paste the complete reply from Claude and click **Build and download resume**. ApplyDesk restores your wording for refused bullets, then prioritizes examples of required skills while fitting the page. It checks the rendered attachment in the selected PDF or DOCX format and offers those same checked bytes for download. The result shows missing terms, qualifications to verify, and the result from a benchmark when one is configured. If the LaTeX output cannot be verified, ApplyDesk checks a plain-layout PDF instead. A local extraction check leaves employer ATS results unverified.
+
+**Job titles.** Organizations and dates never change. A job title changes only to a heading variant your master lists. Claude may suggest a better-matching title (e.g. "Software Engineer" for a SWE posting), and it's applied only if you click **Use this title**. The header stays exactly as your template has it: no headline or summary line is added under your name. The one exception: links you list under **Leave these links off bank and finance applications** in Profile are dropped from the header for jobs at banks and finance firms (or postings clearly about banking). The resume card says why, and **Include it anyway** puts the link back for that application. Skills and coursework can only be reordered or trimmed from the master. A project title can be reworded if it keeps the project's name.
 
 **ATS & recruiter checklist.** Each version is scored against these rules:
 - one page, filled;

@@ -239,11 +239,11 @@ BULLET RULES
 13. Builder, not bystander: precise verbs (built, cut, raised, designed, deployed, diagnosed, benchmarked, automated, shipped...). Never Helped, Worked on, Assisted, Participated, Responsible for, Utilized, "demonstrated proficiency" or "proven track record". No first person, filler or clichés.
 14. Vary opening verbs: no verb opens more than two bullets on the page, or two bullets in one entry.
 
-TRUTHFULNESS (hard rules: a program checks every bullet and flags violations to the candidate)
-15. Each bullet lists "sources": ids (B... primary bullets, A... alternate wordings) of the SAME entry whose facts it uses. Use those facts for tools, technologies, responsibilities and numbers.
+TRUTHFULNESS (hard rules: a program checks every bullet and puts the master's wording back when one breaks them)
+15. Each bullet lists "sources": ids (B... primary bullets, A... alternate wordings) of the SAME entry whose facts it uses. Use those facts for tools, technologies, responsibilities and numbers. A number, tool or product name that appears nowhere in that entry costs you the bullet, even if another entry or the Skills section has it.
 16. Never use anything under DO NOT USE. Never combine numbers the notes say were measured under different conditions.
 17. Leadership verbs (led, managed, mentored, owned, spearheaded...) only when the sources say so. Keep team attribution when the sources describe team work.
-18. Organizations and dates never change. A job title changes only to one of its HEADING OPTIONS. If a different title would match this posting better and is defensible from the role's bullets (e.g. "Machine Learning Engineer Intern" -> "Software Engineer Intern" for a software engineering posting), put it in "title_suggestions"; the candidate decides, so don't apply it yourself.
+18. Organizations and dates never change. A job title changes only to one of its HEADING OPTIONS. If a different title would match this posting better and is defensible from the role's bullets (e.g. "Data Engineer" -> "Software Engineer" for a software engineering posting) and the AUTHOR'S NOTES allow it, put it in "title_suggestions"; the candidate decides, so don't apply it yourself.
 19. Projects: a project marked "links: GitHub, Demo" prints those links at the right of its heading, where anyone can check the claim, so between two projects of similar relevance prefer the one with links, and keep its title and stack short enough to leave room for them (the title plus stack should stay under about 85 characters). You cannot add, change or remove links. Pick a HEADING/STACK OPTION, or write a clearer project title that keeps the project's own name (the part before " – ", if any) and uses only words its bullets and stack support.
 20. Skills: only items in the master's Skills section or project stacks. Keep the category labels, put the posting's skills first in each category, and drop items irrelevant to this role so it reads as a specialist, not a list of everything. Apart from languages and everyday tools, list a skill only when a bullet or project stack on the page shows it in use or the posting asks for it; an interviewer will ask about every one. The posting asks for a skill when it names it or names the kind of thing it is: for "AI-assisted development tools" keep every AI coding tool the master lists (Claude Code, Cursor, Codex...), for "object-oriented design principles" keep Object-Oriented Design, for "cloud technologies" keep the master's cloud platform. A required or basic qualification answered only by a Skills item must still have that item on the page.
 21. Coursework: only courses in the master; the 4-6 most relevant, most relevant first (aim for one line).
@@ -261,11 +261,11 @@ REVIEW BEFORE YOU REPLY (three graders)
 
 Reply with ONLY one JSON object (no markdown fences, no commentary) in exactly this shape:
 {{"summary": "one sentence on the angle you took for this posting",
- "entries": [{{"id": "S1E0", "heading": "", "stack": "", "bullets": [{{"sources": ["S1E0B0", "S1E0A2"], "text": "Cut **~70%** of ...", "rank": 1, "why": "short reason"}}]}}],
+ "entries": [{{"id": "S1E0", "heading": "", "stack": "", "bullets": [{{"sources": ["S1E0B0", "S1E0A2"], "text": "Cut manual entry time by **about 70%** ...", "rank": 1, "why": "short reason"}}]}}],
  "skills": [{{"label": "Languages", "items": ["Python", "C++"]}}],
  "coursework": ["Machine Learning", "Database Systems"],
  "activities": {{"S5": ["Member, ..."]}},
- "title_suggestions": [{{"id": "S1E0", "title": "Software Engineer Intern", "why": "short reason"}}],
+ "title_suggestions": [{{"id": "S1E0", "title": "Software Engineer", "why": "short reason"}}],
  "keywords_covered": ["..."],
  "keywords_missing": ["required skills the master can't support"],
  "notes_for_candidate": ["short, specific notes, e.g. a gap to fill or a project link worth adding"],
@@ -433,7 +433,9 @@ def build_prompt_text(tex: dict, job: dict, parsed: dict, avoid: list[str], page
                 'stays exactly as the template has it. If a job entry honestly supports a closer title, propose it in '
                 '"title_suggestions".')
     out = [RULES.format(pages=pages, avoid=", ".join(avoid) or "(none)", core_title=ct, title_rule=rule), ""]
-    out.append(f"JOB POSTING: {job.get('title') or ''} at {job.get('company') or ''}")
+    known = (job.get("company") or "") not in ("", "Unknown company")
+    out.append(f"JOB POSTING: {job.get('title') or ''}" + (f" at {job['company']}" if known else
+               " (employer not detected: read its name from the posting before applying the AUTHOR'S NOTES)"))
     ess = ", ".join(sorted(set((parsed or {}).get("essential_terms") or [])))
     pre = ", ".join(sorted(set((parsed or {}).get("preferred_terms") or [])))
     if ess:
@@ -441,7 +443,10 @@ def build_prompt_text(tex: dict, job: dict, parsed: dict, avoid: list[str], page
     if pre:
         out.append("Preferred terms detected: " + pre)
     out.append("----- POSTING TEXT -----")
-    out.append((job.get("description") or "").strip()[:14000])
+    posting = (job.get("description") or "").strip()
+    out.append(posting[:30000])
+    if len(posting) > 30000:
+        out.append("[The posting continues; the rest was cut for length.]")
     out.append("----- END POSTING -----")
     if tex.get("notes"):
         out += ["", "AUTHOR'S NOTES (the candidate's own tailoring guide and caveats; follow them):", tex["notes"].strip()]
@@ -574,19 +579,11 @@ def implied_terms(terms: set, text: str) -> set:
         out |= more
 
 
-def master_terms(tex: dict) -> frozenset[str]:
-    """Every skill, tool and field the master shows anywhere: bullets, alternate wordings, headings, stacks,
-    coursework and the skills section. A rewrite may name any of them; only a term the whole master never
-    shows is questioned."""
-    parts = []
-    for section in tex.get("sections", []):
-        for group in section.get("groups", []) or []:
-            parts += [group.get("label") or ""] + list(group["items"])
-    for _, e in iter_entries(tex):
-        parts += [e.get("title") or "", e.get("org") or "", e.get("stack") or ""]
-        parts += [(o.get("title") or "") + " " + (o.get("stack") or "") for o in e.get("heading_options", [])]
-        parts += [b["text"] for b in e["bullets"]] + [a["text"] for a in e.get("alternates", [])]
-    text = " . ".join(parts)
+def entry_terms(e: dict) -> frozenset[str]:
+    """Every skill, tool and field this entry shows: all its bullets, alternate wordings, titles and stacks."""
+    text = " . ".join([e.get("title") or "", e.get("org") or "", e.get("stack") or ""]
+                      + [(o.get("title") or "") + " " + (o.get("stack") or "") for o in e.get("heading_options", [])]
+                      + [b["text"] for b in e["bullets"]] + [a["text"] for a in e.get("alternates", [])])
     terms = set(find_terms(text, strict=False)) | set(find_terms(re.sub(r"(?<=[A-Za-z+#])\d+\b", "", text), strict=False))
     return frozenset(terms | implied_terms(terms, text))
 
@@ -599,7 +596,7 @@ def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: li
     have_nums = set()
     for t in src_texts + [context]:
         have_nums |= numbers_of(t)
-    # New numbers are allowed (estimates you can defend; see estimated_numbers). Two kinds are refused:
+    # Numbers from nowhere in the entry are caught by unsupported(). Two more kinds are refused here:
     # numbers you marked RETIRED / don't use, and a figure your master states that the rewrite changes.
     changed = changed_numbers(text, src_texts)
     if changed:
@@ -611,10 +608,10 @@ def grounding(text: str, src_texts: list[str], context: str, blocked_numbers: li
     for t in src_texts + [context, re.sub(r"(?<=[A-Za-z+#])\d+\b", "", context)]:  # "C++17" also proves "C++"
         have_terms |= set(find_terms(t, strict=False))
     have_terms |= implied_terms(have_terms, " ".join(src_texts + [context]))
-    have_terms |= known_terms  # shown elsewhere in the master: yours to claim, even if this entry doesn't name it
+    have_terms |= known_terms  # shown elsewhere in the same entry
     extra_terms = sorted(t for t in set(find_terms(text, strict=True)) - have_terms if t not in SOFT_TERMS)
     if extra_terms:
-        probs.append(("skill/tool your master never shows: " if known_terms else "skill/tool not in the sources: ")
+        probs.append(("skill/tool this entry never shows: " if known_terms else "skill/tool not in the sources: ")
                      + ", ".join(extra_terms))
     probs += _leadership_problems(text, src_texts)
     if TEAM_CUES.search(" ".join(src_texts)) and not TEAM_CUES.search(text) and not re.search(r"(?i)\bled\b.*\bteam\b|\bteam\b", text):
@@ -649,7 +646,6 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
     from .rubric import check_bullet
     entries = {e["id"]: (s, e) for s, e in iter_entries(tex)}
     vocab = master_vocab(tex)
-    known = master_terms(tex)
     plan = {"source": "ai", "entries": [], "skills": None, "coursework": None, "lines": None,
             "summary": str(raw.get("summary") or "")[:400],
             "notes": [str(x)[:400] for x in (raw.get("notes_for_candidate") or []) if str(x).strip()][:8],
@@ -677,6 +673,8 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
             stacks = {norm(o["stack"]): o["stack"] for o in e.get("heading_options", []) if o.get("stack")}
             t_ok = titles.get(norm(want_t)) if want_t and norm(want_t) != norm(e["title"]) else None
             s_ok = stacks.get(norm(want_s)) if want_s and norm(want_s) != norm(e.get("stack") or "") else None
+            if want_s and not s_ok:
+                s_ok = trimmed_stack(want_s, e)
             if want_t and not t_ok and norm(want_t) != norm(e["title"]) and e.get("macro") == "resumeProjectHeading":
                 probs = project_title_problems(want_t, e)
                 if probs:
@@ -705,7 +703,7 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
                 plan["rejected"].append({"where": _entry_label(e), "text": text, "problems": ["no valid sources from this entry"]})
                 continue
             src_texts = [srcs[i]["text"] for i in ids]
-            probs = grounding(text, src_texts, context, e.get("blocked_numbers"), known)
+            probs = grounding(text, src_texts, context, e.get("blocked_numbers"), entry_terms(e))
             probs += [n["message"] for n in check_bullet(text, avoid, "experience") if n["code"] == "avoid_word"]
             try:
                 rank = int(rb.get("rank"))
@@ -780,6 +778,14 @@ def validate_plan(tex: dict, raw: dict, avoid: list[str], job_title: str = "") -
     if not plan["entries"]:
         raise TailorTexError("The reply didn't select any entries from your master.")
     return plan
+
+
+def trimmed_stack(want: str, e: dict) -> str | None:
+    """A stack line made only of items this entry's own stack lines list, in any order: 'C++17, ThreadSanitizer'."""
+    lines = [e.get("stack") or ""] + [o.get("stack") or "" for o in e.get("heading_options", [])]
+    have = {norm(x): x.strip() for ln in lines for x in ln.split(",") if x.strip()}
+    items = [have.get(norm(x)) for x in want.split(",") if x.strip()]
+    return ", ".join(dict.fromkeys(items)) if items and all(items) else None
 
 
 def project_title_problems(title: str, e: dict) -> list[str]:
@@ -1186,7 +1192,7 @@ def polish_prompt(content: dict, tex: dict) -> str | None:
 
 
 def apply_polish(content: dict, tex: dict, reply: str, avoid: list[str]) -> tuple[dict, list[dict]]:
-    """Apply polished wordings. Ones the fact checks question are kept and flagged on the bullet."""
+    """Apply polished wordings, except any that adds a claim the entry doesn't show."""
     t = re.sub(r"^```(?:json)?\s*|\s*```$", "", (reply or "").strip(), flags=re.I | re.M)
     a, z = t.find("{"), t.rfind("}")
     try:
@@ -1196,7 +1202,6 @@ def apply_polish(content: dict, tex: dict, reply: str, avoid: list[str]) -> tupl
     c = _copy(content)
     flagged = {k: (s, e, b) for k, s, e, b in _flagged(c)}
     srcs_by_entry = {e["id"]: (e, entry_sources(e)) for _, e in iter_entries(tex)}
-    known = master_terms(tex)
     changes = []
     for r in rows:
         if not isinstance(r, dict) or str(r.get("key")) not in flagged:
@@ -1208,14 +1213,15 @@ def apply_polish(content: dict, tex: dict, reply: str, avoid: list[str]) -> tupl
         text, bold = split_bold(r.get("text"))
         src_texts = [srcs[i]["text"] for i in b.get("sources") or [] if i in srcs] + [b["text"]]
         context = " ".join([me.get("title") or "", me.get("org") or "", me.get("stack") or "", (e.get("tex") or {}).get("stack") or ""])
-        probs = grounding(text, src_texts, context, me.get("blocked_numbers"), known)
         if not text or text == b["text"]:
             continue
+        probs = grounding(text, src_texts[:-1] or src_texts, context, me.get("blocked_numbers"), entry_terms(me))
+        if probs or unsupported(text, me):
+            continue  # polishing only refits lines: a rewrite that adds a claim is dropped
         est = sorted(set(estimated_numbers(text, src_texts[:-1], context)) - set(estimated_numbers(b["text"], src_texts[:-1], context))
                      | set(b.get("estimated") or []) & set(estimated_numbers(text, src_texts[:-1], context)))
         changes.append({"type": "ai_polish", "where": e.get("title") or "", "before": b["text"], "after": text,
-                        "fact_ids": b["fact_ids"], "reason": "Reworded to fill its lines cleanly in the PDF"
-                        + (". Fact check flagged: " + "; ".join(probs) + ". Make sure it's accurate." if probs else " (same facts).")})
+                        "fact_ids": b["fact_ids"], "reason": "Reworded to fill its lines cleanly in the PDF (same facts)."})
         b.update(text=text, bold=[x for x in bold if x in text], latex=None, edited=True, estimated=est, flags=probs,
                  notes=bullet_rules(text, s["kind"], avoid))
     return c, changes
@@ -1371,6 +1377,8 @@ def posting_asks_for(name: str, parsed: dict | None) -> bool:
     n = norm(name)
     if len(n.strip()) > 3 and n in norm(text):
         return True
+    if any(norm(w).strip().replace("-", " ") in norm(text).replace("-", " ") for w in re.findall(r"\w+-\w+", name)):
+        return True  # "object oriented programming" asks for Object-Oriented Design
     return any(name.casefold().strip() in names and pat.search(text) for pat, names in CATEGORY_ASKS)
 
 
@@ -1386,6 +1394,8 @@ def unbacked_skills(content: dict, parsed: dict | None = None) -> list[str]:
             shown += [b["text"] for b in e["bullets"] if b.get("include")]
     text = "\n".join(shown)
     used, low = set(find_terms(text, strict=False)), text.casefold()
+    used |= implied_terms(used, text)
+    page = norm(text).replace("-", " ")
     asked = set((parsed or {}).get("terms", {}) or {})
     out = []
     for s in content.get("sections", []):
@@ -1397,6 +1407,8 @@ def unbacked_skills(content: dict, parsed: dict | None = None) -> list[str]:
                 terms = set(find_terms(name, strict=False))
                 if terms & (used | asked | BASELINE_TOOLS) or name.casefold() in low or name.casefold() in BASELINE_TOOLS:
                     continue
+                if any(norm(w).strip().replace("-", " ") in page for w in re.findall(r"\w+-\w+", name)):
+                    continue  # "lock-free ring buffer" shows Lock-Free Concurrency
                 if posting_asks_for(name, parsed):
                     continue
                 out.append(name)
@@ -1996,6 +2008,50 @@ def apply_title_suggestion(db: DB, cfg, app_id: int, idx: int) -> int | None:
     return None
 
 
+_NUM_WORDS = dict(zip("one two three four five six seven eight nine ten eleven twelve".split(), range(1, 13)))
+
+
+def unsupported(text: str, e: dict) -> list[str]:
+    """Numbers and proper names (tools, products) in a rewrite that appear nowhere in its own entry."""
+    from .texresume import numbers_of
+    src = " . ".join([e.get("title") or "", e.get("org") or "", e.get("stack") or ""]
+                     + [(o.get("title") or "") + " " + (o.get("stack") or "") for o in e.get("heading_options", [])]
+                     + [b["text"] for b in e["bullets"] + e.get("alternates", [])])
+    low = (src + " AI " + " ".join(a + " " + full for a, full in ACRONYMS)).casefold()
+    nums = numbers_of(src) | {str(n) for w, n in _NUM_WORDS.items() if re.search(rf"\b{w}\b", low)}
+    bad = [f"number {n}" for n in sorted(numbers_of(text) - nums)]
+    for m in re.finditer(r"(?<![\w.])[A-Za-z][\w+#]*(?:[-/.][A-Za-z][\w+#]*)*", text):
+        if m.start() == 0 or re.search(r"[.!?:]\s*$", text[:m.start()]):
+            continue  # a sentence's first word is capitalised anyway
+        for part in re.split(r"[-/]", m.group(0)):
+            stem = re.sub(r"(ized|s)$", "", part.casefold())
+            if re.search(r"[A-Z]", part) and not re.search(rf"(?<![a-z0-9]){re.escape(stem)}", low):
+                bad.append(f"name {part}")
+    return bad
+
+
+def revert_unsupported(plan: dict, tex: dict) -> None:
+    """Put back your wording for any bullet that states a number or tool its sources don't. Every route."""
+    from .textutil import content_tokens
+    entries = {e["id"]: e for _, e in iter_entries(tex)}
+    for sel in plan["entries"]:
+        entry, bullets = entries[sel["id"]], []
+        sources = entry_sources(entry)
+        for item in sel["bullets"]:
+            problems = item["problems"] + [f"not in this entry: {x}" for x in unsupported(item["text"], entry)]
+            if problems:
+                want = content_tokens(item["text"])
+                sid = max(item["sources"], key=lambda i: len(want & content_tokens(sources[i]["text"])))
+                plan["rejected"].append({"where": _entry_label(entry), "text": item["text"], "problems": problems,
+                                         "reverted_to": sources[sid]["text"]})
+                item = {**item, "sources": [sid], "text": sources[sid]["text"], "bold": sources[sid].get("bold") or [],
+                        "problems": [], "estimated": []}
+            if not any(b["text"] == item["text"] for b in bullets):
+                bullets.append(item)
+        sel["bullets"] = bullets
+    plan["flagged"] = []
+
+
 def ingest_reply(db: DB, cfg, app_id: int, reply: str, source: str) -> dict:
     from .profile import current_master, get_preferences
     tex = master_tex(current_master(db))
@@ -2004,24 +2060,7 @@ def ingest_reply(db: DB, cfg, app_id: int, reply: str, source: str) -> dict:
     job = db.one("SELECT j.title FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", app_id)
     plan = validate_plan(tex, parse_reply(reply), get_preferences(db)["avoid_words"], job["title"] or "")
     plan["source"] = source
-    if source == "paste":
-        entries = {e["id"]: e for _, e in iter_entries(tex)}
-        for selection in plan["entries"]:
-            entry = entries[selection["id"]]
-            sources = entry_sources(entry)
-            bullets = []
-            for item in selection["bullets"]:
-                problems = item["problems"] + [f"Number absent from the cited material ({n})" for n in item["estimated"]]
-                if problems:
-                    original = sources[item["sources"][0]]
-                    plan["rejected"].append({"where": _entry_label(entry), "text": item["text"],
-                                             "problems": problems, "reverted_to": original["text"]})
-                    item = {**item, "sources": item["sources"][:1], "text": original["text"],
-                            "bold": original.get("bold") or [], "problems": [], "estimated": []}
-                if not any(b["text"] == item["text"] for b in bullets):
-                    bullets.append(item)
-            selection["bullets"] = bullets
-        plan["flagged"] = []
+    revert_unsupported(plan, tex)
     vid = build_version(db, cfg, app_id, plan, origin=f"AI tailor ({source})")
     n = sum(len(pe["bullets"]) for pe in plan["entries"])
     return {"version_id": vid, "bullets": n, "rejected": len(plan["rejected"]), "flagged": len(plan["flagged"])}
@@ -2043,7 +2082,7 @@ def api_asker(cfg, transport=None):
 
     def ask(prompt: str) -> str:
         try:
-            return _call(cfg, "Reply with only the JSON object requested.", prompt, 8000, transport)
+            return _call(cfg, "Reply with only the JSON object requested.", prompt, 16000, transport)
         except LLMUnavailable as e:
             raise TailorTexError(str(e))
     return ask
@@ -2059,6 +2098,7 @@ def tailor_with(db: DB, cfg, app_id: int, ask, source: str) -> dict:
     job = db.one("SELECT j.title FROM jobs j JOIN applications a ON a.job_id = j.id WHERE a.id = ?", app_id)
     plan = validate_plan(tex, parse_reply(reply), get_preferences(db)["avoid_words"], job["title"] or "")
     plan["source"] = source
+    revert_unsupported(plan, tex)
     vid = build_version(db, cfg, app_id, plan, origin=f"AI tailor ({source})", polish_fn=ask)
     return {"version_id": vid, "bullets": sum(len(pe["bullets"]) for pe in plan["entries"]), "rejected": len(plan["rejected"]),
             "flagged": len(plan["flagged"])}

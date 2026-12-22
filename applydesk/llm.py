@@ -29,7 +29,7 @@ def _call(cfg, system: str, user: str, max_tokens: int = 800, transport=None) ->
         import requests
 
         def transport(url, headers, body):
-            r = requests.post(url, headers=headers, data=json.dumps(body), timeout=60)
+            r = requests.post(url, headers=headers, data=json.dumps(body), timeout=(10, 540))
             if r.status_code >= 400:
                 raise LLMUnavailable(f"LLM API returned HTTP {r.status_code}.")
             return r.json()
@@ -39,6 +39,8 @@ def _call(cfg, system: str, user: str, max_tokens: int = 800, transport=None) ->
         raise
     except Exception as e:
         raise LLMUnavailable(f"LLM request failed ({e.__class__.__name__}).")
+    if data.get("stop_reason") not in (None, "end_turn", "stop_sequence"):
+        raise LLMUnavailable(f"Claude stopped early ({data['stop_reason']}); nothing was saved. Try again.")
     parts = [c.get("text", "") for c in data.get("content", []) if c.get("type") == "text"]
     return "".join(parts).strip()
 

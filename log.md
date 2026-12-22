@@ -1,0 +1,17 @@
+# Change log
+
+Every change to ApplyDesk, newest first. Earlier history: `git log --first-parent main`.
+
+## 2026-12-21
+
+### Six tailoring fixes
+- **Fact check:** Claude Code and API runs now put your wording back when a bullet has a number, tool or product name its entry never shows, as pasted replies already did. The line-fitting pass can no longer add or hide a claim. Inflated adjectives still aren't caught.
+- **Skills:** a skill stays when a bullet shows it in other words (a lock-free ring buffer shows Lock-Free Concurrency) or the posting asks for it without the hyphen ("object oriented").
+- **Project stacks:** a shortened stack is accepted if every item is already in that project's stack lines.
+- **Prompt:** removed examples that broke its own rules ("~70%", intern titles), told Claude about the stricter check, raised the posting limit from 14,000 to 30,000 characters with a visible cut-off note, and asks Claude to read the employer's name when it wasn't detected.
+- **Posting headings:** "What We Look For", "Who we are looking for", "Minimum Qualification(s)", "Competitive edge" and similar are now read as requirements or preferences.
+- **API:** longer time and token limits, and a clear error when a reply is cut off.
+- Tests: `tests/test_fact_check.py`.
+
+### Master resume (local data, not in git)
+- Recorded confirmed answers in the master's notes and added one alternate bullet. Backup: `data/applydesk.backup-before-confirmed-facts.db`.

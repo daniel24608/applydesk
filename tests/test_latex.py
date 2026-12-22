@@ -661,14 +661,13 @@ def test_complete_claude_draft_keeps_claude_ranks_and_restores_nothing():
     assert left_out["include"]
 
 
-def test_fact_check_accepts_what_the_master_shows_anywhere_and_fields_its_methods_prove():
+def test_fact_check_accepts_what_the_entry_shows_anywhere_and_fields_its_methods_prove():
     tex = model()
-    known = TX.master_terms(tex)
-    assert known and all(isinstance(t, str) for t in known)
-    some = sorted(known)[0]
-    # A term the master shows in another entry or in Skills is the candidate's to claim in any bullet...
-    assert TX.grounding(f"Built a service with {some}", ["Built a service"], "", [], known) == []
-    # ...but a tool the whole master never shows is still questioned.
+    known = TX.entry_terms(entry(tex, "Example Logistics"))
+    # A term the entry shows in any bullet or alternate wording is the candidate's to claim in all its bullets...
+    assert TX.grounding("Built a service with Docker", ["Built a service"], "", [], known) == []
+    # ...but a tool only another entry shows is questioned.
+    assert TX.grounding("Built a service with Flask", ["Built a service"], "", [], known)
     assert "kubernetes" not in known
     assert TX.grounding("Deployed the service on Kubernetes", ["Built a service"], "", [], known)
     # Statistical methods prove statistics without the word appearing.
