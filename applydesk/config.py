@@ -38,7 +38,8 @@ class Config:
         self.anthropic_api_key = env.get("ANTHROPIC_API_KEY", "").strip() or None
         self.anthropic_model = env.get("APPLYDESK_LLM_MODEL", "claude-sonnet-5-5")
         # Claude Code CLI used for AI rewrites with your Claude subscription (no API key needed).
-        self.claude_cmd = env.get("APPLYDESK_CLAUDE_CMD", "claude -p --output-format json").strip()
+        # Model and effort are named here so a change to Claude Code's own default never changes tailoring.
+        self.claude_cmd = env.get("APPLYDESK_CLAUDE_CMD", "claude -p --output-format json --model claude-opus-5-6 --effort high").strip()
         self.claude_timeout = int(env.get("APPLYDESK_CLAUDE_TIMEOUT", "300"))
 
         # Optional SMTP for approved outbound email (follow-ups, email-based applications).

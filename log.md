@@ -2,6 +2,14 @@
 
 Every change to ApplyDesk, newest first. Earlier history: `git log --first-parent main`.
 
+## 2026-12-30
+
+### Tailoring always uses Opus 5.6 on high effort
+- The Claude Code buttons (tailor, polish, rewrite) named no model, so they used whatever Claude Code was set to, which was Sonnet. They now ask for Opus 5.6 on high effort every time, so changing Claude Code's own default no longer changes your resumes.
+- `APPLYDESK_CLAUDE_CMD` still replaces the whole command, including the model. The API-key option keeps its own setting, `APPLYDESK_LLM_MODEL`.
+- Checked with a real run on the fictional sample resume: 64 seconds, within the 5-minute limit.
+- Tests: `tests/test_airewrite.py` checks the model and effort.
+
 ## 2026-12-21
 
 ### Password and hosting removed
