@@ -179,6 +179,8 @@ def test_claude_code_runner(db, cfg, app_id, monkeypatch):
     res = AI.rewrite_with_claude_code(db, cfg, app_id, runner=runner)
     assert res["ok"] == 1
     assert seen["argv"][:2] == ["/usr/local/bin/claude", "-p"] and "--output-format" in seen["argv"]
+    argv = seen["argv"]  # pinned, so Claude Code's own default model is never used
+    assert argv[argv.index("--model") + 1] == "claude-opus-5-6" and argv[argv.index("--effort") + 1] == "high"
     assert f"[{PRESENT}]" in seen["input"]  # prompt goes over stdin, not the command line
     assert "applydesk" not in seen["cwd"]  # runs in an empty temp folder
     assert by_key(db, app_id)[PRESENT]["source"] == "claude_code"
